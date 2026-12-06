@@ -67,7 +67,7 @@
     - 城市搜索：输入城市名称，回车或点击搜索按钮查询天气
     - 天气概览卡片：展示当前城市气温、天气状况（晴/雨/多云等图标化展示）
     - 详细指标展示：湿度、风速、风向、体感温度等辅助指标以小卡片网格展示
-    - 常用城市快捷切换：提供北京/上海/广州/深圳等热门城市快捷标签，点击直接切换
+    - 常用城市快捷切换：提供北京/上海/广州/深圳/杭州/成都 6 个热门城市快捷标签，点击直接切换
 
 - **页面/区块**: 汇率查询模块
   - **页面目标**: 用户可查询常用货币对之间的实时汇率
@@ -102,7 +102,7 @@
 
 - **方向名**: 轻量价格牌
 - **Design Style**: Swiss Minimalist + Soft Blocks —— 数据密度适中、信息层级清晰，圆角柔化避免冰冷金融感
-- **DNA 参数**: 圆角 `rounded-xl` / 阴影 `shadow-sm` / 间距 `gap-5 p-5` / 字体方向 无衬线+等宽数字 / 装饰手法 细金线分隔、点状状态指示、卡片顶部 1px 高光
+- **DNA 参数**: 圆角 `rounded-xl` / 阴影 `shadow-sm` / 间距 `space-y-4`（模块间）与 `p-6`（shadcn Card 默认内边距，紧凑区 `py-3 px-4`）/ 字体方向 无衬线+等宽数字 / 装饰手法 细金线分隔、点状状态指示、卡片顶部 1px 高光
 - **应用类型**: Tool —— 单列顶栏 + 三模块网格，首屏即可完成查询
 
 ## 3. Color System
@@ -124,7 +124,7 @@
 | accentForeground | `--accent-foreground` | `text-accent-foreground` | hsl(24 70% 35%) | accent 上的文字与图标 |
 | border | `--border` | `border-border` | hsl(30 15% 88%) | 卡片、输入框、分隔线 |
 
-**语义色提示**: 成功 hsl(130 54% 42%)，bg hsl(138 55% 95%) / border hsl(130 45% 80%) / text hsl(130 70% 26%)；警告 hsl(26 90% 49%)，bg hsl(33 100% 96%) / border hsl(26 80% 82%) / text hsl(22 80% 28%)；错误 hsl(0 84% 60%)，bg hsl(0 86% 97%) / border hsl(0 70% 85%) / text hsl(0 70% 34%)；三者饱和度与 primary 对齐在 ±10% 内，避免状态色刺眼
+**语义色提示**: 浅色基底定义在 `src/tailwind-theme.css` 的 `:root`：成功 `--success: hsl(130 54% 42%)`、警告 `--warning: hsl(26 90% 49%)`、危险 `--destructive: hsl(0 84% 60%)`、信息 `--info: hsl(221 83% 53%)`；只提供主色 + `-foreground`，**没有** `-bg / -border` 派生变量，需要浅底时用 `bg-success/10` + `border-success/30` 这类透明度组合，不要编造 token。FX 控制舱（`.fx-cockpit` / `.fx-surface`）内这四个语义色整体改写过一次（青主色暗底专用值：`--success 152 62% 46%`、`--warning 38 92% 58%`、`--destructive 0 72% 60%`、`--primary 187 85% 53%`），写样式时按作用域取值。
 
 **涨跌色（全站契约，优先级高于模块习惯）**: **涨 = 红、跌 = 绿**，三处必须同源——汇率模块、黄金模块、FX 市场快讯影响标识。历史上汇率曾用「涨绿跌红」，已统一为涨红跌绿；不得在任一模块单独反转。
 
@@ -142,7 +142,7 @@
 - **Page / Section Order**: 单层顶栏(品牌 + 胶囊 Tab + 时钟 + 状态) → 当前 Tab 内容区(天气 / 汇率 / 黄金 / FX) → 底部轻量说明
 - **Standard Content Zone**: Tool `max-w-5xl` + `mx-auto`，大屏逐级放宽 `xl:max-w-7xl 2xl:max-w-[1440px]`
 - **Shell / Frame Alignment**: 同宽 —— 内容区与顶栏内容同宽对齐
-- **Padding & Rhythm**: `px-4 md:px-6 py-6 md:py-8`，卡片内 `p-5`（紧凑卡 `p-4`），模块间距 `gap-5`
+- **Padding & Rhythm**: 页面 `px-4 md:px-6 py-6 md:py-8`，模块间距 `space-y-4`，卡片沿用 shadcn Card 默认 `p-6`（信息条等紧凑区 `py-3 px-4`）
 - **Full-bleed Zones**: 无全宽区块，整体受内容区约束
 - **Local Narrowing**: 查询输入区宽度由卡片内 grid 控制，不额外收窄
 - **Overflow Strategy**: 汇率列表、多城市天气结果使用 `overflow-x-auto` 或网格换行
