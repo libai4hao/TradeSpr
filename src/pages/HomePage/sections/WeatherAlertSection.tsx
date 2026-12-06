@@ -67,7 +67,9 @@ function generateAlerts(weather: IWeather): WeatherAlert[] {
       id: 'hot',
       icon: Thermometer,
       title: '高温天气',
-      description: `当前气温 ${temperature}°C，体感温度 ${feelsLike}°C。注意防暑防晒，多喝水，避免正午时段户外活动。`,
+      description: feelsLike === null
+        ? `当前气温 ${temperature}°C。注意防暑防晒，多喝水，避免正午时段户外活动。`
+        : `当前气温 ${temperature}°C，体感温度 ${feelsLike}°C。注意防暑防晒，多喝水，避免正午时段户外活动。`,
       level: 'warning',
       colorClass: 'text-orange-600',
       bgClass: 'bg-orange-500/10',
@@ -90,7 +92,7 @@ function generateAlerts(weather: IWeather): WeatherAlert[] {
   }
 
   // 降温提醒（体感明显低于气温 3 度以上）
-  if (feelsLike < temperature - 3) {
+  if (feelsLike !== null && feelsLike < temperature - 3) {
     alerts.push({
       id: 'feels-cold',
       icon: Shirt,
@@ -146,15 +148,16 @@ function generateAlerts(weather: IWeather): WeatherAlert[] {
   }
 
   // 空气质量提醒
-  if (aqi >= 150) {
+  if (aqi !== null && aqi >= 150) {
     const isSevere = aqi >= 200;
+    const levelLabel = aqiLevel ?? '未知';
     alerts.push({
       id: 'aqi',
       icon: AlertTriangle,
       title: isSevere ? '空气污染严重' : '空气质量不佳',
       description: isSevere
-        ? `当前 AQI ${aqi}（${aqiLevel}），应尽量减少户外活动，外出请佩戴 N95 口罩。`
-        : `当前 AQI ${aqi}（${aqiLevel}），敏感人群减少户外活动，外出建议佩戴口罩。`,
+        ? `当前 AQI ${aqi}（${levelLabel}），应尽量减少户外活动，外出请佩戴 N95 口罩。`
+        : `当前 AQI ${aqi}（${levelLabel}），敏感人群减少户外活动，外出建议佩戴口罩。`,
       level: 'warning',
       colorClass: 'text-rose-600',
       bgClass: 'bg-rose-500/10',

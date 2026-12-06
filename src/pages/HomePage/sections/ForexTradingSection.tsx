@@ -2,9 +2,6 @@ import { useState, useEffect, useMemo, useRef, useCallback, type FormEvent } fro
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   TrendingUp,
-  TrendingDown,
-  RefreshCw,
-  LineChart,
   Wallet,
   ArrowUpRight,
   ArrowDownRight,
@@ -14,7 +11,6 @@ import {
   AlertTriangle,
   CheckCircle,
   Play,
-  Pause,
   Volume2,
   VolumeX,
   Volume1,
@@ -23,20 +19,17 @@ import {
   Target,
   BarChart3,
   TrendingDown as TrendingDownIcon,
-  X,
   RotateCcw,
   Globe,
   Flame,
   Swords,
   Music,
   Sparkles,
-  Hourglass,
   Landmark,
   Newspaper,
   PlayCircle,
   PauseCircle,
   Banknote,
-  Percent,
   FastForward,
   TrendingUp as TrendingUpIcon2,
   TrendingDown as TrendingDownIcon2,
@@ -72,16 +65,16 @@ import {
   getInitialAccount,
   createLoan,
   calculateFloatingPnL,
+  calculatePositionNotionalUsd,
   getPriceAtTime,
   generatePriceSeriesTimeline,
   generateReport,
   type IAccount,
   type IPosition,
   type IClosedTrade,
-  type IForexPair,
   type ITimeline,
   type ISimulationReport,
-  type IMusicTrack,
+  type IEquityEvent,
   type ILoan,
   type ITimeNews,
 } from '@/data/forex-trading';
@@ -91,9 +84,50 @@ function formatDateTime(date: Date): string {
   return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function formatTimeShort(date: Date): string {
-  const pad = (n: number) => n.toString().padStart(2, '0');
-  return `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+function settleAccountAtTime(
+  account: IAccount,
+  openPositions: IPosition[],
+  history: IClosedTrade[],
+  simTime: Date,
+  timeline: ITimeline,
+): { account: IAccount; history: IClosedTrade[] } {
+  const closeTime = formatDateTime(simTime);
+  const closedTrades: IClosedTrade[] = openPositions.map((position) => {
+    const closePrice = getPriceAtTime(position.pair, simTime, timeline);
+    const pnl = +calculateFloatingPnL(
+      position.direction,
+      position.amount,
+      position.openPrice,
+      closePrice,
+      position.pair,
+    ).toFixed(2);
+
+    return {
+      id: position.id,
+      pair: position.pair,
+      direction: position.direction,
+      amount: position.amount,
+      openPrice: position.openPrice,
+      closePrice,
+      pnl,
+      openTime: position.openTime,
+      closeTime,
+    };
+  });
+  const settlementPnL = closedTrades.reduce((total, trade) => total + trade.pnl, 0);
+  const balance = +(account.balance + settlementPnL).toFixed(2);
+  const settledAccount: IAccount = {
+    ...account,
+    balance,
+    realizedPnL: +(account.realizedPnL + settlementPnL).toFixed(2),
+    floatingPnL: 0,
+    equity: +(balance - account.debt).toFixed(2),
+  };
+
+  return {
+    account: settledAccount,
+    history: [...closedTrades, ...history],
+  };
 }
 
 interface ForexTradingSectionProps {
@@ -102,6 +136,8 @@ interface ForexTradingSectionProps {
   isRunning: boolean;
   isTimeTraveling?: boolean;
   timelineId: string;
+  timelineStartMs: number;
+  timelineEndMs: number;
   simStarted: boolean; // 模拟是否已开始（用户点击开始后为 true）
   initialBalance: number;
   onTimelineChange: (id: string) => void;
@@ -123,10 +159,11 @@ const TIMELINE_ICONS: Record<string, typeof Globe> = {
 
 export default function ForexTradingSection({
   simTime,
-  speed,
   isRunning,
   isTimeTraveling = false,
   timelineId,
+  timelineStartMs,
+  timelineEndMs,
   simStarted,
   initialBalance,
   onTimelineChange,
@@ -142,6 +179,7 @@ export default function ForexTradingSection({
 
   // 贷款
   const [loans, setLoans] = useState<ILoan[]>([]);
+  const [equityEvents, setEquityEvents] = useState<IEquityEvent[]>([]);
   const [loanAmount, setLoanAmount] = useState('5000');
   const [loanRate] = useState(0.08); // 固定 8% 利率
   const [showLoanDialog, setShowLoanDialog] = useState(false);
@@ -171,11 +209,12 @@ export default function ForexTradingSection({
   const [reports, setReports] = useState<ISimulationReport[]>([]);
   const [reportDialogOpen, setReportDialogOpen] = useState(false);
   const [currentReport, setCurrentReport] = useState<ISimulationReport | null>(null);
+  const [timelineEnded, setTimelineEnded] = useState(false);
   const simStartRef = useRef<Date>(new Date());
   const realStartRef = useRef<Date>(new Date());
 
   // 爆仓检测
-  const marginCallRef = useRef(false);
+  const settlementStartedRef = useRef(false);
 
   // 音乐
   const [musicPlaying, setMusicPlaying] = useState(false);
@@ -199,35 +238,65 @@ export default function ForexTradingSection({
   );
 
   const currentPrice = prices[selectedPair.symbol] ?? selectedPair.basePrice;
+  const reservedNotionalUsd = useMemo(
+    () => positions.reduce(
+      (total, position) => total + calculatePositionNotionalUsd(
+        position.amount,
+        position.openPrice,
+        position.pair,
+      ),
+      0,
+    ),
+    [positions],
+  );
+  const availableBalance = account.balance - reservedNotionalUsd;
+  const orderAmount = parseFloat(amount);
+  const orderNotionalUsd =
+    Number.isFinite(orderAmount) && orderAmount > 0 &&
+    Number.isFinite(currentPrice) && currentPrice > 0
+      ? calculatePositionNotionalUsd(orderAmount, currentPrice, selectedPair)
+      : 0;
+  const allInBaseAmount =
+    Number.isFinite(availableBalance) && availableBalance > 0 &&
+    Number.isFinite(currentPrice) && currentPrice > 0
+      ? selectedPair.base === 'USD'
+        ? availableBalance
+        : availableBalance / currentPrice
+      : 0;
 
   // 迷你走势图
   const miniChartData = useMemo(() => {
     return generatePriceSeriesTimeline(selectedPair, 30, simTime, timeline);
   }, [selectedPair, simTime, timeline]);
 
-  // 切换时间线时重置模拟
-  useEffect(() => {
-    // 重置价格
+  const resetSimulationState = useCallback((startTime: Date, resetTimeline: ITimeline) => {
     const init: Record<string, number> = {};
-    FOREX_PAIRS.forEach((p) => {
-      init[p.symbol] = getPriceAtTime(p, simTime, timeline);
+    FOREX_PAIRS.forEach((pair) => {
+      init[pair.symbol] = getPriceAtTime(pair, startTime, resetTimeline);
     });
     setPrices(init);
-    lastTickRef.current = simTime.getTime();
-    simStartRef.current = new Date(simTime);
+    lastTickRef.current = startTime.getTime();
+    simStartRef.current = new Date(startTime);
     realStartRef.current = new Date();
-    // 重置已显示新闻
     shownNewsRef.current = new Set();
     setDisplayedNews([]);
-    // 重置贷款
     setLoans([]);
-    // 重置账户
+    setEquityEvents([]);
     setAccount(getInitialAccount(initialBalance));
     setPositions([]);
     setHistory([]);
-    marginCallRef.current = false;
+    settlementStartedRef.current = false;
     setTimelineEnded(false);
-  }, [timeline, initialBalance]); // eslint-disable-line react-hooks/exhaustive-deps
+    setCurrentReport(null);
+    setReportDialogOpen(false);
+    setActiveTab('positions');
+  }, [initialBalance]);
+
+  /* eslint-disable react-hooks/set-state-in-effect -- 时间线或初始资金变化时同步重置本地模拟状态。 */
+  useEffect(() => {
+    resetSimulationState(simTime, timeline);
+  }, [timeline, resetSimulationState]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // 贷款总览
   const loanSummary = useMemo(() => {
@@ -251,7 +320,7 @@ export default function ForexTradingSection({
       newOnes.forEach((n) => shownNewsRef.current.add(n.id));
       setDisplayedNews((prev) => [...newOnes, ...prev].slice(0, 5));
     }
-  }, [simTime, timeline, simStarted, isRunning]);
+  }, [simTime, timeline, timelineStartMs, simStarted, isRunning]);
 
   // 价格随模拟时间推进而波动
   useEffect(() => {
@@ -268,40 +337,6 @@ export default function ForexTradingSection({
     });
   }, [simTime, timeline]);
 
-  // 持仓浮动盈亏 + 爆仓检测
-  useEffect(() => {
-    if (positions.length === 0) return;
-
-    let totalFloating = 0;
-    const updated = positions.map((pos) => {
-      const current = prices[pos.pair.symbol] ?? pos.currentPrice;
-      const pnl = calculateFloatingPnL(
-        pos.direction,
-        pos.amount,
-        pos.openPrice,
-        current,
-        pos.pair,
-      );
-      totalFloating += pnl;
-      return { ...pos, currentPrice: current, floatingPnL: pnl };
-    });
-
-    setPositions(updated);
-    const newEquity = account.balance + totalFloating;
-    setAccount((prev) => ({
-      ...prev,
-      floatingPnL: +totalFloating.toFixed(2),
-      equity: +newEquity.toFixed(2),
-    }));
-
-    // 爆仓检测：净值 ≤ 初始资金的 10% 且有持仓
-    if (newEquity <= account.initialBalance * 0.1 && positions.length > 0 && !marginCallRef.current) {
-      marginCallRef.current = true;
-      // 强制平仓所有持仓
-      handleMarginCall(updated, newEquity);
-    }
-  }, [prices]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // 音乐音量控制
   useEffect(() => {
     if (audioRef.current) {
@@ -314,6 +349,11 @@ export default function ForexTradingSection({
     () => MUSIC_TRACKS.find((t) => t.id === currentMusicId) ?? MUSIC_TRACKS[0],
     [currentMusicId],
   );
+
+  const showToast = useCallback((type: 'success' | 'error', msg: string) => {
+    setToast({ type, msg });
+    setTimeout(() => setToast(null), 2500);
+  }, []);
 
   // 播放指定曲目
   const playMusic = useCallback((trackId: string) => {
@@ -337,18 +377,21 @@ export default function ForexTradingSection({
     audio
       .play()
       .then(() => {
+        if (audioRef.current !== audio) return;
         setMusicPlaying(true);
         setMusicEnabled(true);
         setCurrentMusicId(trackId);
       })
       .catch(() => {
+        if (audioRef.current !== audio) return;
         setMusicPlaying(false);
         showToast('error', '音乐播放失败，请稍后重试');
       });
-  }, [currentMusicId, musicPlaying, volume]);
+  }, [currentMusicId, musicPlaying, volume, showToast]);
 
   const handleMusicToggle = () => {
     if (!audioRef.current) {
+      setMusicEnabled(true);
       playMusic(currentMusicId);
       return;
     }
@@ -356,11 +399,18 @@ export default function ForexTradingSection({
     if (musicPlaying) {
       audioRef.current.pause();
       setMusicPlaying(false);
+      setMusicEnabled(false);
     } else {
-      audioRef.current
+      const audio = audioRef.current;
+      setMusicEnabled(true);
+      audio
         .play()
-        .then(() => setMusicPlaying(true))
-        .catch(() => showToast('error', '音乐播放失败，请稍后重试'));
+        .then(() => {
+          if (audioRef.current === audio) setMusicPlaying(true);
+        })
+        .catch(() => {
+          if (audioRef.current === audio) showToast('error', '音乐播放失败，请稍后重试');
+        });
     }
   };
 
@@ -374,8 +424,8 @@ export default function ForexTradingSection({
     }
   };
 
-  // 时间线切换时：只显示氛围提示 + 更新当前曲目选择，不自动播放音乐
-  // 音乐必须由用户点击「开始模拟」触发（浏览器自动播放策略）
+  // 时间线切换时只显示氛围提示并更新曲目选择，音乐仅在用户交互后播放。
+  /* eslint-disable react-hooks/set-state-in-effect -- 时间线变化时同步氛围提示和曲目选择。 */
   useEffect(() => {
     if (!timeline) return;
 
@@ -389,40 +439,72 @@ export default function ForexTradingSection({
     // 3 秒后自动隐藏
     const t = window.setTimeout(() => setMoodToast(null), 3500);
 
-    // 只更新曲目选择，不自动播放
     if (timeline.musicId !== currentMusicId) {
       setCurrentMusicId(timeline.musicId);
+      if (musicPlaying) playMusic(timeline.musicId);
     }
 
     return () => window.clearTimeout(t);
   }, [timelineId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const showToast = (type: 'success' | 'error', msg: string) => {
-    setToast({ type, msg });
-    setTimeout(() => setToast(null), 2500);
-  };
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // 申请虚拟银行贷款
   const handleApplyLoan = () => {
     const amt = parseFloat(loanAmount);
-    if (!amt || amt <= 0) {
+    if (!Number.isFinite(amt) || amt <= 0) {
       showToast('error', '请输入有效的贷款金额');
       return;
     }
-    if (amt > 100000) {
-      showToast('error', '单次贷款上限 $100,000');
+    if (amt > 100000 || loanSummary.totalPrincipal + amt > 100000) {
+      showToast('error', '累计贷款上限 $100,000');
       return;
     }
     const loan = createLoan(amt, loanRate, simTime);
     setLoans((prev) => [...prev, loan]);
-    // 贷款金额打入账户
-    setAccount((prev) => ({
-      ...prev,
-      balance: +(prev.balance + amt).toFixed(2),
-      equity: +(prev.equity + amt).toFixed(2),
-    }));
+    // 本金同时增加余额和债务，不计入盈利，也不改变净值。
+    setAccount((prev) => {
+      const balance = +(prev.balance + amt).toFixed(2);
+      const debt = +(prev.debt + amt).toFixed(2);
+      return {
+        ...prev,
+        balance,
+        debt,
+        equity: +(balance + prev.floatingPnL - debt).toFixed(2),
+      };
+    });
     setShowLoanDialog(false);
     showToast('success', `已获得 $${amt.toLocaleString()} 虚拟银行贷款`);
+  };
+
+  const handleRepayAllLoans = () => {
+    if (loans.length === 0) {
+      showToast('success', '当前没有待归还贷款');
+      return;
+    }
+    if (!Number.isFinite(loanSummary.totalRepay) || loanSummary.totalRepay <= 0) {
+      showToast('error', '贷款应还金额无效');
+      return;
+    }
+    if (availableBalance < loanSummary.totalRepay) {
+      showToast('error', `可用余额不足，归还全部贷款需要 $${loanSummary.totalRepay.toFixed(2)}`);
+      return;
+    }
+
+    setEquityEvents((prev) => [...prev, {
+      time: formatDateTime(simTime),
+      amount: +(loanSummary.totalPrincipal - loanSummary.totalRepay).toFixed(2),
+    }]);
+    setLoans([]);
+    setAccount((prev) => {
+      const balance = +(prev.balance - loanSummary.totalRepay).toFixed(2);
+      return {
+        ...prev,
+        balance,
+        debt: 0,
+        equity: +(balance + prev.floatingPnL).toFixed(2),
+      };
+    });
+    showToast('success', `已归还全部贷款，共支付 $${loanSummary.totalRepay.toFixed(2)}`);
   };
 
   const handleSubmitOrder = (e: FormEvent) => {
@@ -432,21 +514,39 @@ export default function ForexTradingSection({
       return;
     }
     const numAmount = parseFloat(amount);
-    if (!numAmount || numAmount <= 0) {
+    if (!Number.isFinite(numAmount) || numAmount <= 0) {
       showToast('error', '请输入有效的交易金额');
       return;
     }
 
     const price = prices[selectedPair.symbol] ?? selectedPair.basePrice;
+    if (!Number.isFinite(price) || price <= 0) {
+      showToast('error', '当前价格无效，无法下单');
+      return;
+    }
     const decimals = selectedPair.pip >= 0.01 ? 2 : 4;
+    const openPrice = +price.toFixed(decimals);
+    const notionalUsd = calculatePositionNotionalUsd(numAmount, openPrice, selectedPair);
+    if (!Number.isFinite(notionalUsd) || notionalUsd <= 0) {
+      showToast('error', '交易名义价值无效');
+      return;
+    }
+    if (
+      !Number.isFinite(availableBalance) ||
+      availableBalance <= 0 ||
+      notionalUsd > availableBalance + 1e-9
+    ) {
+      showToast('error', '可用余额不足，请减少交易金额');
+      return;
+    }
 
     const newPosition: IPosition = {
       id: `pos-${Date.now()}`,
       pair: selectedPair,
       direction,
       amount: numAmount,
-      openPrice: +price.toFixed(decimals),
-      currentPrice: +price.toFixed(decimals),
+      openPrice,
+      currentPrice: openPrice,
       openTime: formatDateTime(simTime),
       floatingPnL: 0,
     };
@@ -466,9 +566,30 @@ export default function ForexTradingSection({
       return;
     }
     const price = prices[selectedPair.symbol] ?? selectedPair.basePrice;
+    if (!Number.isFinite(price) || price <= 0) {
+      setShowAllInConfirm(false);
+      showToast('error', '当前价格无效，无法下单');
+      return;
+    }
     const decimals = selectedPair.pip >= 0.01 ? 2 : 4;
-    const baseAmount = account.balance / price;
-    if (baseAmount <= 0) {
+    const openPrice = +price.toFixed(decimals);
+    const baseAmount = selectedPair.base === 'USD'
+      ? availableBalance
+      : availableBalance / openPrice;
+    if (!Number.isFinite(baseAmount) || baseAmount <= 0) {
+      setShowAllInConfirm(false);
+      showToast('error', '可用余额不足');
+      return;
+    }
+    const notionalUsd = calculatePositionNotionalUsd(baseAmount, openPrice, selectedPair);
+    if (
+      !Number.isFinite(notionalUsd) ||
+      notionalUsd <= 0 ||
+      !Number.isFinite(availableBalance) ||
+      availableBalance <= 0 ||
+      notionalUsd > availableBalance + 1e-9
+    ) {
+      setShowAllInConfirm(false);
       showToast('error', '可用余额不足');
       return;
     }
@@ -476,9 +597,9 @@ export default function ForexTradingSection({
       id: `pos-${Date.now()}`,
       pair: selectedPair,
       direction: 'buy',
-      amount: +baseAmount.toFixed(2),
-      openPrice: +price.toFixed(decimals),
-      currentPrice: +price.toFixed(decimals),
+      amount: baseAmount,
+      openPrice,
+      currentPrice: openPrice,
       openTime: formatDateTime(simTime),
       floatingPnL: 0,
     };
@@ -494,19 +615,17 @@ export default function ForexTradingSection({
       return;
     }
     if (positions.length === 0) {
+      setShowAllInConfirm(false);
       showToast('success', '当前没有持仓');
       return;
     }
-    let totalPnL = 0;
-    const closedList: IClosedTrade[] = positions.map((pos) => {
-      totalPnL += pos.floatingPnL;
-      return {
-        ...pos,
-        closePrice: pos.currentPrice,
-        pnl: +pos.floatingPnL.toFixed(2),
-        closeTime: formatDateTime(simTime),
-      };
-    });
+    const closedList: IClosedTrade[] = positions.map((pos) => ({
+      ...pos,
+      closePrice: pos.currentPrice,
+      pnl: +pos.floatingPnL.toFixed(2),
+      closeTime: formatDateTime(simTime),
+    }));
+    const totalPnL = closedList.reduce((total, trade) => total + trade.pnl, 0);
     setPositions([]);
     setHistory((prev) => [...closedList, ...prev]);
     setAccount((prev) => {
@@ -517,7 +636,7 @@ export default function ForexTradingSection({
         balance: newBalance,
         realizedPnL: newRealized,
         floatingPnL: 0,
-        equity: newBalance,
+        equity: +(newBalance - prev.debt).toFixed(2),
       };
     });
     const pnlText =
@@ -532,75 +651,31 @@ export default function ForexTradingSection({
     const pos = positions.find((p) => p.id === posId);
     if (!pos) return;
 
+    const pnl = +pos.floatingPnL.toFixed(2);
     const closed: IClosedTrade = {
       ...pos,
       closePrice: pos.currentPrice,
-      pnl: +pos.floatingPnL.toFixed(2),
+      pnl,
       closeTime: formatDateTime(simTime),
     };
 
     setPositions((prev) => prev.filter((p) => p.id !== posId));
     setHistory((prev) => [closed, ...prev]);
     setAccount((prev) => {
-      const newBalance = +(prev.balance + pos.floatingPnL).toFixed(2);
-      const newRealized = +(prev.realizedPnL + pos.floatingPnL).toFixed(2);
+      const newBalance = +(prev.balance + pnl).toFixed(2);
+      const newRealized = +(prev.realizedPnL + pnl).toFixed(2);
+      const remainingFloating = prev.floatingPnL - pnl;
       return {
         ...prev,
         balance: newBalance,
         realizedPnL: newRealized,
-        floatingPnL: prev.floatingPnL - pos.floatingPnL,
-        equity: newBalance + (prev.floatingPnL - pos.floatingPnL),
+        floatingPnL: remainingFloating,
+        equity: +(newBalance + remainingFloating - prev.debt).toFixed(2),
       };
     });
 
-    const pnlText =
-      pos.floatingPnL >= 0
-        ? `+$${pos.floatingPnL.toFixed(2)}`
-        : `-$${Math.abs(pos.floatingPnL).toFixed(2)}`;
-    showToast(pos.floatingPnL >= 0 ? 'success' : 'error', `已平仓，盈亏 ${pnlText}`);
-  };
-
-  const handleMarginCall = (openPositions: IPosition[], finalEquity: number) => {
-    // 强制平仓所有持仓
-    const closedTrades: IClosedTrade[] = openPositions.map((pos) => ({
-      ...pos,
-      closePrice: pos.currentPrice,
-      pnl: +pos.floatingPnL.toFixed(2),
-      closeTime: formatDateTime(simTime),
-    }));
-
-    setHistory((prev) => [...closedTrades, ...prev]);
-    setPositions([]);
-
-    setAccount((prev) => {
-      const newBalance = +finalEquity.toFixed(2);
-      return {
-        ...prev,
-        balance: newBalance,
-        realizedPnL: newBalance - prev.initialBalance,
-        floatingPnL: 0,
-        equity: newBalance,
-      };
-    });
-
-    // 生成爆仓报告
-    setTimeout(() => {
-      const report = generateReport(
-        account,
-        [...closedTrades, ...history],
-        realStartRef.current,
-        new Date(),
-        simStartRef.current,
-        simTime,
-        timeline,
-        'margin_call',
-      );
-      setCurrentReport(report);
-      setReports((prev) => [report, ...prev]);
-      setReportDialogOpen(true);
-    }, 500);
-
-    showToast('error', '⚠️ 账户已爆仓，所有持仓被强制平仓');
+    const pnlText = pnl >= 0 ? `+$${pnl.toFixed(2)}` : `-$${Math.abs(pnl).toFixed(2)}`;
+    showToast(pnl >= 0 ? 'success' : 'error', `已平仓，盈亏 ${pnlText}`);
   };
 
   const handleEndSimulation = () => {
@@ -608,51 +683,71 @@ export default function ForexTradingSection({
   };
 
   const endSimulation = (reason: 'manual' | 'margin_call' | 'timeline_end') => {
-    const finalAccount = { ...account };
+    if (settlementStartedRef.current) return;
+    settlementStartedRef.current = true;
+    const settlement = settleAccountAtTime(account, positions, history, simTime, timeline);
     const report = generateReport(
-      finalAccount,
-      history,
+      settlement.account,
+      settlement.history,
       realStartRef.current,
       new Date(),
       simStartRef.current,
       simTime,
       timeline,
       reason === 'timeline_end' ? 'manual' : reason,
+      equityEvents,
     );
+
+    setAccount(settlement.account);
+    setPositions([]);
+    setHistory(settlement.history);
     setCurrentReport(report);
     setReports((prev) => [report, ...prev]);
     setReportDialogOpen(true);
     setTimelineEnded(reason === 'timeline_end');
-    if (reason === 'timeline_end' && timeline.id !== 'current') {
+
+    if (reason === 'margin_call') {
+      showToast('error', '账户已爆仓，所有持仓已按结算价格强制平仓');
+    } else if (reason === 'timeline_end' && timeline.id !== 'current') {
       showToast('success', `${timeline.name} 已结束，回到现实吧！`);
     }
     onEndSimulation();
     stopMusic();
   };
 
-  const [timelineEnded, setTimelineEnded] = useState(false);
+  // 持仓浮动盈亏 + 爆仓检测
+  useEffect(() => {
+    if (positions.length === 0) return;
 
-  // 时间线起止时间：current 时间线终点为当前真实时间，起点仍为 timeline.startYear 年初
-  const { timelineStartMs, timelineEndMs } = useMemo(() => {
-    const start = new Date(timeline.startYear, 0, 1).getTime();
-    if (timeline.id === 'current') {
-      return {
-        timelineStartMs: start,
-        timelineEndMs: Date.now(),
-      };
+    let totalFloating = 0;
+    const updated = positions.map((pos) => {
+      const current = prices[pos.pair.symbol] ?? pos.currentPrice;
+      const pnl = calculateFloatingPnL(
+        pos.direction,
+        pos.amount,
+        pos.openPrice,
+        current,
+        pos.pair,
+      );
+      totalFloating += pnl;
+      return { ...pos, currentPrice: current, floatingPnL: pnl };
+    });
+
+    const newEquity = account.balance + totalFloating - account.debt;
+
+    // 爆仓检测：净值 ≤ 初始资金的 10% 且有持仓，统一在结算时按终价平仓。
+    if (newEquity <= account.initialBalance * 0.1 && !settlementStartedRef.current) {
+      endSimulation('margin_call');
+      return;
     }
-    return {
-      timelineStartMs: start,
-      timelineEndMs: start + timeline.durationDays * 86400000,
-    };
-  }, [timeline]);
 
-  // 时间线进度：当前 simTime 在整条时间线中的百分比位置
-  const timelineProgress = useMemo(() => {
-    const tlTotalMs = timelineEndMs - timelineStartMs;
-    const elapsedFromStart = simTime.getTime() - timelineStartMs;
-    return Math.min(100, Math.max(0, (elapsedFromStart / tlTotalMs) * 100));
-  }, [simTime, timelineStartMs, timelineEndMs]);
+    setPositions(updated);
+    setAccount((prev) => ({
+      ...prev,
+      floatingPnL: +totalFloating.toFixed(2),
+      equity: +newEquity.toFixed(2),
+    }));
+  }, [prices]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 时间线结束检测：到达末尾自动结束模拟
   useEffect(() => {
@@ -663,11 +758,20 @@ export default function ForexTradingSection({
   }, [simTime, timelineEndMs, simStarted, isRunning, timelineEnded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleStartSimulation = () => {
+    let startTime = simTime;
+    if (settlementStartedRef.current || simTime.getTime() >= timelineEndMs) {
+      startTime = timelineId === 'current'
+        ? new Date(Date.now() - 7 * 86400000)
+        : new Date(timelineEndMs - 7 * 86400000);
+      onTimelineChange(timelineId);
+      resetSimulationState(startTime, timeline);
+    }
+    if (!simStarted) {
+      simStartRef.current = new Date(startTime);
+      realStartRef.current = new Date();
+    }
     onStartSimulation();
-    // 用户点击手势后播放音乐（满足浏览器自动播放策略）
-    if (!musicPlaying && musicEnabled) {
-      playMusic(currentMusicId);
-    } else if (!musicEnabled) {
+    if (musicEnabled && !musicPlaying) {
       playMusic(currentMusicId);
     }
   };
@@ -681,34 +785,37 @@ export default function ForexTradingSection({
     setMusicPlaying(false);
   }, []);
 
+  // 切到后台标签页或卸载组件时立即停止音乐，避免离开页面后继续播放。
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.hidden) stopMusic();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      const audio = audioRef.current;
+      if (audio) {
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+      }
+      audioRef.current = null;
+    };
+  }, [stopMusic]);
+
   // 到达终点：直接跳到时间线末尾并结束
   const handleSkipToEnd = () => {
     onSkipToEnd?.();
   };
 
   const handleNewSimulation = () => {
-    setAccount(getInitialAccount());
-    setPositions([]);
-    setHistory([]);
-    setCurrentReport(null);
-    setReportDialogOpen(false);
-    setActiveTab('positions');
-    marginCallRef.current = false;
-    simStartRef.current = new Date(simTime);
-    realStartRef.current = new Date();
-    showToast('success', '新一轮模拟已开始');
-  };
-
-  const handleReset = () => {
-    setAccount(getInitialAccount());
-    setPositions([]);
-    setHistory([]);
-    marginCallRef.current = false;
-    setTimelineEnded(false);
-    stopMusic();
-    simStartRef.current = new Date(simTime);
-    realStartRef.current = new Date();
-    showToast('success', '账户已重置');
+    const startTime = timelineId === 'current'
+      ? new Date(Date.now() - 7 * 86400000)
+      : new Date(timelineEndMs - 7 * 86400000);
+    onTimelineChange(timelineId);
+    resetSimulationState(startTime, timeline);
+    showToast('success', '新一轮模拟已重置，可以重新开始');
   };
 
   const profitPct = ((account.equity - account.initialBalance) / account.initialBalance) * 100;
@@ -728,7 +835,7 @@ export default function ForexTradingSection({
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
-            className={`fixed top-28 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-lg shadow-lg text-sm font-medium flex items-center gap-2 ${
+            className={`fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-lg shadow-lg text-sm font-medium flex items-center gap-2 ${
               toast.type === 'success'
                 ? 'bg-emerald-500 text-white'
                 : 'bg-rose-500 text-white'
@@ -752,7 +859,7 @@ export default function ForexTradingSection({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -16, scale: 0.96 }}
             transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed top-28 left-1/2 -translate-x-1/2 z-40 px-5 py-3 rounded-xl shadow-lg bg-gradient-to-r from-primary/15 via-background to-accent/20 border border-primary/20 backdrop-blur-md max-w-sm"
+            className="fixed top-20 left-1/2 -translate-x-1/2 z-40 px-5 py-3 rounded-xl shadow-lg bg-gradient-to-r from-primary/15 via-background to-accent/20 border border-primary/20 backdrop-blur-md max-w-sm"
           >
             <div className="flex items-center gap-2 mb-1">
               <Sparkles className="size-4 text-primary" />
@@ -799,7 +906,7 @@ export default function ForexTradingSection({
                   {timeline.description}
                 </p>
                 {isTimeTraveling && !simStarted && (
-                  <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-purple-700 bg-purple-500/10 border border-purple-500/20 rounded-md px-2 py-0.5 w-fit">
+                  <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-purple-300 bg-purple-500/10 border border-purple-500/20 rounded-md px-2 py-0.5 w-fit">
                     <Clock className="size-3" />
                     <span>默认起点为该时间线倒数第 7 天</span>
                   </div>
@@ -1002,14 +1109,14 @@ export default function ForexTradingSection({
           <div className="bg-gradient-to-br from-emerald-500/10 via-background to-cyan-500/5 px-5 py-4">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-1.5">
-                <Wallet className="size-4 text-emerald-600" />
+                <Wallet className="size-4 text-emerald-300" />
                 <span className="text-sm font-medium">账户概览</span>
                 <Badge
                   variant="outline"
                   className={`text-[10px] px-1.5 py-0 ${
                     isProfit
-                      ? 'bg-emerald-500/10 text-emerald-600 border-emerald-200'
-                      : 'bg-rose-500/10 text-rose-600 border-rose-200'
+                      ? 'bg-rose-500/10 text-rose-300 border-rose-400/30'
+                      : 'bg-emerald-500/10 text-emerald-300 border-emerald-400/30'
                   }`}
                 >
                   {isProfit ? '+' : ''}
@@ -1023,7 +1130,7 @@ export default function ForexTradingSection({
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               <AccountStat label="账户净值" value={account.equity} accent large />
-              <AccountStat label="可用余额" value={account.balance} />
+              <AccountStat label="可用余额" value={availableBalance} />
               <AccountStat label="浮动盈亏" value={account.floatingPnL} isPnL />
               <AccountStat label="已实现盈亏" value={account.realizedPnL} isPnL />
             </div>
@@ -1031,20 +1138,30 @@ export default function ForexTradingSection({
             {/* 贷款信息 */}
             {loanSummary.count > 0 && (
               <div className="mt-3 pt-3 border-t border-border/30">
-                <div className="flex items-center gap-2 mb-2">
-                  <Landmark className="size-3.5 text-amber-600" />
-                  <span className="text-xs font-medium text-amber-700">虚拟银行贷款 · {loanSummary.count} 笔</span>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2">
+                    <Landmark className="size-3.5 text-amber-300" />
+                    <span className="text-xs font-medium text-amber-300">虚拟银行贷款 · {loanSummary.count} 笔</span>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs"
+                    onClick={handleRepayAllLoans}
+                  >
+                    归还全部贷款
+                  </Button>
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
                   <div>
                     <div className="text-[11px] text-muted-foreground">贷款本金</div>
-                    <div className="text-sm font-semibold tabular-nums text-amber-700">
+                    <div className="text-sm font-semibold tabular-nums text-amber-300">
                       ${loanSummary.totalPrincipal.toLocaleString()}
                     </div>
                   </div>
                   <div>
                     <div className="text-[11px] text-muted-foreground">应还总额</div>
-                    <div className="text-sm font-semibold tabular-nums text-rose-600">
+                    <div className="text-sm font-semibold tabular-nums text-rose-300">
                       ${loanSummary.totalRepay.toLocaleString()}
                     </div>
                   </div>
@@ -1095,8 +1212,9 @@ export default function ForexTradingSection({
                   </div>
                   <MiniTrendChart
                     data={miniChartData}
-                    color={isProfit ? '#059669' : '#e11d48'}
+                    color={isProfit ? '#e11d48' : '#059669'}
                     height={48}
+                    up={(miniChartData.at(-1)?.value ?? 0) >= (miniChartData[0]?.value ?? 0)}
                   />
                 </div>
 
@@ -1107,8 +1225,8 @@ export default function ForexTradingSection({
                       onClick={() => setDirection('buy')}
                       className={`h-10 rounded-lg text-sm font-semibold flex items-center justify-center gap-1 transition-all ${
                         direction === 'buy'
-                          ? 'bg-emerald-500 text-white shadow-sm'
-                          : 'bg-muted/40 text-emerald-600 hover:bg-emerald-500/10'
+                          ? 'bg-rose-500 text-white shadow-sm'
+                          : 'border border-rose-400/25 bg-rose-500/5 text-rose-300 hover:bg-rose-500/15'
                       }`}
                     >
                       <ArrowUpRight className="size-4" />
@@ -1119,8 +1237,8 @@ export default function ForexTradingSection({
                       onClick={() => setDirection('sell')}
                       className={`h-10 rounded-lg text-sm font-semibold flex items-center justify-center gap-1 transition-all ${
                         direction === 'sell'
-                          ? 'bg-rose-500 text-white shadow-sm'
-                          : 'bg-muted/40 text-rose-600 hover:bg-rose-500/10'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'border border-emerald-400/25 bg-emerald-500/5 text-emerald-300 hover:bg-emerald-500/15'
                       }`}
                     >
                       <ArrowDownRight className="size-4" />
@@ -1165,37 +1283,36 @@ export default function ForexTradingSection({
                       {selectedPair.base}
                     </span>
                     <span className="text-foreground/70">
-                      约 ${(parseFloat(amount) || 0).toLocaleString()} 等值
+                      约 ${orderNotionalUsd.toLocaleString()} 等值
                     </span>
                   </div>
 
-                  {/* 梭哈快捷操作 */}
-                  <button
-                    type="button"
-                    disabled={!simStarted}
-                    onClick={() => setShowAllInConfirm(true)}
-                    className={`w-full h-9 text-xs font-semibold rounded-lg border transition-all mb-2 ${
-                      !simStarted
-                        ? 'opacity-50 cursor-not-allowed border-border/40 bg-muted/30 text-muted-foreground'
-                        : direction === 'buy'
-                          ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-700 hover:bg-emerald-500/10'
-                          : 'border-rose-500/30 bg-rose-500/5 text-rose-700 hover:bg-rose-500/10'
-                    }`}
-                  >
-                    {!simStarted
-                      ? '请先开始模拟'
-                      : direction === 'buy'
-                        ? `🔥 梭哈 · 全仓买入（可用 $${account.balance.toFixed(2)}）`
+                  {/* 梭哈快捷操作：仅开跑后出现，避免与下单按钮的禁用态重复 */}
+                  {simStarted && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllInConfirm(true)}
+                      className={`w-full h-9 text-xs font-semibold rounded-lg border transition-all mb-2 ${
+                        direction === 'buy'
+                          ? 'border-rose-500/30 bg-rose-500/5 text-rose-300 hover:bg-rose-500/10'
+                          : 'border-emerald-500/30 bg-emerald-500/5 text-emerald-300 hover:bg-emerald-500/10'
+                      }`}
+                    >
+                      {direction === 'buy'
+                        ? `🔥 梭哈 · 全仓买入（可用 $${availableBalance.toFixed(2)}）`
                         : `🔥 梭哈 · 全部平仓（${positions.length} 笔持仓）`}
-                  </button>
+                    </button>
+                  )}
 
                   <Button
                     type="submit"
                     disabled={!simStarted}
                     className={`w-full h-11 font-semibold ${
-                      direction === 'buy'
-                        ? 'bg-emerald-500 hover:bg-emerald-600'
-                        : 'bg-rose-500 hover:bg-rose-600'
+                      !simStarted
+                        ? 'bg-muted text-muted-foreground'
+                        : direction === 'buy'
+                          ? 'bg-rose-500 hover:bg-rose-600'
+                          : 'bg-emerald-600 hover:bg-emerald-700'
                     }`}
                   >
                     {simStarted
@@ -1289,7 +1406,7 @@ export default function ForexTradingSection({
       <Card className="border-border/40 bg-card/80 backdrop-blur-sm shadow-sm">
         <CardHeader className="flex flex-row items-center justify-between pb-2">
           <div className="flex items-center gap-2">
-            <div className="size-9 rounded-lg bg-gradient-to-br from-amber-500/20 to-orange-500/20 text-amber-600 flex items-center justify-center">
+            <div className="size-9 rounded-lg bg-gradient-to-br from-amber-500/20 to-orange-500/20 text-amber-300 flex items-center justify-center">
               <Newspaper className="size-5" />
             </div>
             <div>
@@ -1300,7 +1417,7 @@ export default function ForexTradingSection({
             </div>
           </div>
           {displayedNews.length > 0 && (
-            <Badge variant="outline" className="text-[10px] text-amber-700 border-amber-200 bg-amber-50">
+            <Badge variant="outline" className="text-[10px] text-amber-200 border-amber-400/30 bg-amber-400/10">
               {displayedNews.length} 条快讯
             </Badge>
           )}
@@ -1327,16 +1444,16 @@ export default function ForexTradingSection({
                   transition={{ delay: idx * 0.05 }}
                   className={`p-3 rounded-lg border text-xs ${
                     news.impact === 'bullish'
-                      ? 'bg-emerald-500/5 border-emerald-200/50'
+                      ? 'bg-rose-500/5 border-rose-400/30'
                       : news.impact === 'bearish'
-                        ? 'bg-rose-500/5 border-rose-200/50'
+                        ? 'bg-emerald-500/5 border-emerald-400/30'
                         : 'bg-muted/30 border-border/40'
                   }`}
                 >
                   <div className="flex items-start gap-2">
                     <div className={`shrink-0 mt-0.5 ${
-                      news.impact === 'bullish' ? 'text-emerald-600' :
-                      news.impact === 'bearish' ? 'text-rose-600' : 'text-muted-foreground'
+                      news.impact === 'bullish' ? 'text-rose-300' :
+                      news.impact === 'bearish' ? 'text-emerald-300' : 'text-muted-foreground'
                     }`}>
                       {news.impact === 'bullish' && <TrendingUpIcon2 className="size-4" />}
                       {news.impact === 'bearish' && <TrendingDownIcon2 className="size-4" />}
@@ -1350,7 +1467,7 @@ export default function ForexTradingSection({
                         {news.summary}
                       </p>
                       <div className="flex items-center gap-2 mt-1.5 text-[10px] text-muted-foreground">
-                        <span className="text-amber-600">📡 {news.source}</span>
+                        <span className="text-amber-300">📡 {news.source}</span>
                         <span>·</span>
                         <span>第 {news.dayOffset} 天</span>
                       </div>
@@ -1364,13 +1481,13 @@ export default function ForexTradingSection({
       </Card>
 
       {/* 风险提示 */}
-      <div className="rounded-lg border border-amber-200/60 bg-amber-500/5 px-4 py-3 flex items-start gap-3">
-        <div className="size-8 shrink-0 rounded-lg bg-amber-500/15 text-amber-600 flex items-center justify-center">
+      <div className="rounded-lg border border-amber-400/30 bg-amber-500/5 px-4 py-3 flex items-start gap-3">
+        <div className="size-8 shrink-0 rounded-lg bg-amber-500/15 text-amber-300 flex items-center justify-center">
           <AlertTriangle className="size-4" />
         </div>
         <div className="flex-1 min-w-0">
-          <div className="text-sm font-semibold text-amber-800">风险提示</div>
-          <p className="text-xs text-amber-700/80 mt-0.5 leading-relaxed">
+          <div className="text-sm font-semibold text-amber-100">风险提示</div>
+          <p className="text-xs text-amber-200/70 mt-0.5 leading-relaxed">
             此模拟纯属娱乐，不真实不准确，不作为任何投资决策依据。
             外汇交易存在高风险，真实交易请务必谨慎决策、量力而行。
           </p>
@@ -1379,7 +1496,7 @@ export default function ForexTradingSection({
 
       {/* 梭哈确认弹窗 */}
       <Dialog open={showAllInConfirm} onOpenChange={setShowAllInConfirm}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="fx-surface sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Flame className="size-5 text-orange-600" />
@@ -1396,19 +1513,18 @@ export default function ForexTradingSection({
                 <div className="bg-muted/40 rounded-lg p-3 text-sm space-y-1.5">
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">可用余额</span>
-                    <span className="font-semibold tabular-nums">${account.balance.toFixed(2)}</span>
+                    <span className="font-semibold tabular-nums">${availableBalance.toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">当前价格</span>
                     <span className="tabular-nums">
-                      {(prices[selectedPair.symbol] ?? selectedPair.basePrice).toFixed(4)}
+                      {(prices[selectedPair.symbol] ?? selectedPair.basePrice).toFixed(selectedPair.pip >= 0.01 ? 2 : 4)}
                     </span>
                   </div>
                   <div className="flex justify-between pt-1.5 border-t border-border/40">
                     <span className="text-muted-foreground">预计买入</span>
-                    <span className="font-semibold text-emerald-700 tabular-nums">
-                      {(account.balance / (prices[selectedPair.symbol] ?? selectedPair.basePrice)).toFixed(2)}{' '}
-                      {selectedPair.base}
+                    <span className="font-semibold text-rose-300 tabular-nums">
+                      {allInBaseAmount.toFixed(2)} {selectedPair.base}
                     </span>
                   </div>
                 </div>
@@ -1431,7 +1547,7 @@ export default function ForexTradingSection({
                     <span className="text-muted-foreground">预计浮动盈亏</span>
                     <span
                       className={`font-semibold tabular-nums ${
-                        account.floatingPnL >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                        account.floatingPnL >= 0 ? 'text-rose-300' : 'text-emerald-300'
                       }`}
                     >
                       {account.floatingPnL >= 0 ? '+' : ''}${account.floatingPnL.toFixed(2)}
@@ -1452,7 +1568,7 @@ export default function ForexTradingSection({
             </DialogClose>
             <Button
               className={`flex-1 ${
-                direction === 'buy' ? 'bg-emerald-500 hover:bg-emerald-600' : 'bg-rose-500 hover:bg-rose-600'
+                direction === 'buy' ? 'bg-rose-500 hover:bg-rose-600' : 'bg-emerald-600 hover:bg-emerald-700'
               }`}
               onClick={direction === 'buy' ? handleAllInBuy : handleAllInSell}
             >
@@ -1464,10 +1580,10 @@ export default function ForexTradingSection({
 
       {/* 贷款申请弹窗 */}
       <Dialog open={showLoanDialog} onOpenChange={setShowLoanDialog}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="fx-surface sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Landmark className="size-5 text-amber-600" />
+              <Landmark className="size-5 text-amber-300" />
               虚拟银行贷款
             </DialogTitle>
             <DialogDescription>
@@ -1505,7 +1621,7 @@ export default function ForexTradingSection({
                 ))}
               </div>
             </div>
-            <div className="rounded-lg bg-amber-500/5 border border-amber-200/50 p-3 space-y-2 text-xs">
+            <div className="rounded-lg bg-amber-500/5 border border-amber-400/30 p-3 space-y-2 text-xs">
               <div className="flex justify-between">
                 <span className="text-muted-foreground">贷款本金</span>
                 <span className="font-medium tabular-nums">${parseFloat(loanAmount || '0').toLocaleString()}</span>
@@ -1514,9 +1630,9 @@ export default function ForexTradingSection({
                 <span className="text-muted-foreground">年利率</span>
                 <span className="font-medium tabular-nums">{(loanRate * 100).toFixed(0)}%</span>
               </div>
-              <div className="flex justify-between border-t border-amber-200/40 pt-2">
+              <div className="flex justify-between border-t border-amber-400/25 pt-2">
                 <span className="text-muted-foreground">应还总额</span>
-                <span className="font-semibold text-rose-600 tabular-nums">
+                <span className="font-semibold text-rose-300 tabular-nums">
                   ${(parseFloat(loanAmount || '0') * (1 + loanRate)).toLocaleString(undefined, { maximumFractionDigits: 2 })}
                 </span>
               </div>
@@ -1535,7 +1651,7 @@ export default function ForexTradingSection({
 
       {/* 结算报告弹窗 */}
       <Dialog open={reportDialogOpen} onOpenChange={setReportDialogOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="fx-surface sm:max-w-md">
           {currentReport && (
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
@@ -1593,9 +1709,11 @@ function AccountStat({
           large ? 'text-xl' : 'text-base'
         } ${
           isPnL
-            ? positive
-              ? 'text-emerald-600'
-              : 'text-rose-500'
+            ? value > 0
+              ? 'text-rose-300'
+              : value < 0
+                ? 'text-emerald-300'
+                : 'text-muted-foreground'
             : accent
               ? 'text-foreground'
               : 'text-foreground'
@@ -1632,8 +1750,8 @@ function PositionRow({
             variant="outline"
             className={`text-[10px] ${
               position.direction === 'buy'
-                ? 'bg-emerald-500/10 text-emerald-600 border-emerald-200'
-                : 'bg-rose-500/10 text-rose-600 border-rose-200'
+                ? 'bg-rose-500/10 text-rose-300 border-rose-400/30'
+                : 'bg-emerald-500/10 text-emerald-300 border-emerald-400/30'
             }`}
           >
             {position.direction === 'buy' ? (
@@ -1676,7 +1794,7 @@ function PositionRow({
           <div className="text-muted-foreground">浮动盈亏</div>
           <div
             className={`font-semibold tabular-nums ${
-              isProfit ? 'text-emerald-600' : 'text-rose-500'
+              isProfit ? 'text-rose-300' : 'text-emerald-300'
             }`}
           >
             {isProfit ? '+' : ''}${position.floatingPnL.toFixed(2)}
@@ -1703,8 +1821,8 @@ function HistoryRow({ trade }: { trade: IClosedTrade }) {
             variant="outline"
             className={`text-[10px] ${
               trade.direction === 'buy'
-                ? 'bg-emerald-500/10 text-emerald-600 border-emerald-200'
-                : 'bg-rose-500/10 text-rose-600 border-rose-200'
+                ? 'bg-rose-500/10 text-rose-300 border-rose-400/30'
+                : 'bg-emerald-500/10 text-emerald-300 border-emerald-400/30'
             }`}
           >
             {trade.direction === 'buy' ? '买入' : '卖出'}
@@ -1716,7 +1834,7 @@ function HistoryRow({ trade }: { trade: IClosedTrade }) {
         </div>
         <div
           className={`text-sm font-semibold tabular-nums ${
-            isProfit ? 'text-emerald-600' : 'text-rose-500'
+            isProfit ? 'text-rose-300' : 'text-emerald-300'
           }`}
         >
           {isProfit ? '+' : ''}${trade.pnl.toFixed(2)}
@@ -1762,7 +1880,7 @@ function ReportCard({
         <div className="flex items-center gap-2">
           <Trophy
             className={`size-4 ${
-              isProfit ? 'text-emerald-600' : 'text-rose-500'
+              isProfit ? 'text-rose-300' : 'text-emerald-300'
             }`}
           />
           <div>
@@ -1776,7 +1894,7 @@ function ReportCard({
           <div className="text-right">
             <div
               className={`text-sm font-bold tabular-nums ${
-                isProfit ? 'text-emerald-600' : 'text-rose-500'
+                isProfit ? 'text-rose-300' : 'text-emerald-300'
               }`}
             >
               {isProfit ? '+' : ''}
@@ -1818,8 +1936,8 @@ function ReportDetail({ report }: { report: ISimulationReport }) {
       <div
         className={`rounded-xl p-5 text-center ${
           isProfit
-            ? 'bg-gradient-to-br from-emerald-500/20 to-emerald-500/5'
-            : 'bg-gradient-to-br from-rose-500/20 to-rose-500/5'
+            ? 'bg-gradient-to-br from-rose-500/20 to-rose-500/5'
+            : 'bg-gradient-to-br from-emerald-500/20 to-emerald-500/5'
         }`}
       >
         <div className="text-sm text-muted-foreground mb-1">
@@ -1827,7 +1945,7 @@ function ReportDetail({ report }: { report: ISimulationReport }) {
         </div>
         <div
           className={`text-4xl font-bold tabular-nums ${
-            isProfit ? 'text-emerald-600' : 'text-rose-500'
+            isProfit ? 'text-rose-300' : 'text-emerald-300'
           }`}
         >
           {isProfit ? '+' : ''}
@@ -1858,17 +1976,17 @@ function ReportDetail({ report }: { report: ISimulationReport }) {
           value={`${report.totalTrades} 笔`}
         />
         <StatItem
-          icon={<TrendingUp className="size-4 text-emerald-600" />}
+          icon={<TrendingUp className="size-4 text-emerald-300" />}
           label="胜率"
           value={`${report.winRate.toFixed(1)}%`}
         />
         <StatItem
-          icon={<CheckCircle className="size-4 text-emerald-600" />}
+          icon={<CheckCircle className="size-4 text-emerald-300" />}
           label="盈利 / 亏损"
           value={`${report.winningTrades} / ${report.losingTrades}`}
         />
         <StatItem
-          icon={<TrendingDownIcon className="size-4 text-rose-500" />}
+          icon={<TrendingDownIcon className="size-4 text-rose-300" />}
           label="最大回撤"
           value={`${report.maxDrawdown.toFixed(2)}%`}
         />

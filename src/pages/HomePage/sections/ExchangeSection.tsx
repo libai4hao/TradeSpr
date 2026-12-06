@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, type FormEvent } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   TrendingUp,
@@ -55,6 +55,7 @@ export default function ExchangeSection() {
   const [loading, setLoading] = useState(true);
   const [amount, setAmount] = useState('100');
   const [historyDays, setHistoryDays] = useState(7);
+  const [swapTurns, setSwapTurns] = useState(0);
 
   // 初始加载骨架屏
   useEffect(() => {
@@ -68,9 +69,9 @@ export default function ExchangeSection() {
   );
 
   const historyData = useMemo(() => {
-    const raw = generateMockRateHistory(baseCurrency, targetCurrency, historyDays, refreshKey);
+    const raw = generateMockRateHistory(baseCurrency, targetCurrency, historyDays, refreshKey, customRate.rate);
     return raw.map((p) => ({ date: p.date, value: p.rate }));
-  }, [baseCurrency, targetCurrency, historyDays, refreshKey]);
+  }, [baseCurrency, targetCurrency, historyDays, refreshKey, customRate.rate]);
 
   // 常用货币对数据
   const popularRates = useMemo<IExchangeRate[]>(() => {
@@ -91,9 +92,11 @@ export default function ExchangeSection() {
     const temp = baseCurrency;
     setBaseCurrency(targetCurrency);
     setTargetCurrency(temp);
+    setSwapTurns((t) => t + 180);
   };
 
-  const numAmount = parseFloat(amount) || 0;
+  const parsedAmount = parseFloat(amount);
+  const numAmount = Number.isFinite(parsedAmount) ? Math.max(0, parsedAmount) : 0;
   const convertedAmount = numAmount * customRate.rate;
   const reverseRate = 1 / customRate.rate;
   const reverseAmount = numAmount * reverseRate;
@@ -108,15 +111,15 @@ export default function ExchangeSection() {
       viewport={{ once: true }}
       transition={{ duration: 0.5, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
     >
-      <Card className="border-border/40 bg-card/70 backdrop-blur-sm shadow-sm">
+      <Card className="relative overflow-hidden border-border/60 bg-card/80 shadow-[0_18px_40px_-30px_rgba(24,39,75,0.35)] ring-1 ring-inset ring-white/60 backdrop-blur-sm">
         <CardHeader className="flex flex-row items-center justify-between pb-2">
           <div className="flex items-center gap-2">
             <div className="size-9 rounded-lg bg-info/10 text-info flex items-center justify-center">
               <ArrowRightLeft className="size-5" />
             </div>
             <div>
-              <CardTitle className="text-lg font-semibold">实时汇率</CardTitle>
-              <p className="text-xs text-muted-foreground">常用货币对一键查询</p>
+              <CardTitle className="text-lg font-semibold">汇率查询</CardTitle>
+              <p className="text-xs text-muted-foreground">模拟汇率 · 常用货币对一键换算</p>
             </div>
           </div>
           <Button variant="ghost" size="icon" onClick={handleRefresh} aria-label="刷新汇率">
@@ -148,14 +151,14 @@ export default function ExchangeSection() {
                 {/* 自定义货币对选择器 */}
                 <div className="flex items-end gap-3">
                   <div className="flex-1 space-y-1.5">
-                    <label className="text-xs text-muted-foreground">基础货币</label>
+                    <label htmlFor="base-currency" className="text-xs text-muted-foreground">基础货币</label>
                     <Select value={baseCurrency} onValueChange={setBaseCurrency}>
-                      <SelectTrigger className="h-11">
+                      <SelectTrigger id="base-currency" className="h-11">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
                         {CURRENCIES.map((c) => (
-                          <SelectItem key={c.code} value={c.code}>
+                          <SelectItem key={c.code} value={c.code} disabled={c.code === targetCurrency}>
                             {c.code} · {c.name}
                           </SelectItem>
                         ))}
@@ -169,17 +172,20 @@ export default function ExchangeSection() {
                     className="mb-0.5 shrink-0"
                     aria-label="交换货币"
                   >
-                    <ArrowRightLeft className="size-4" />
+                    <ArrowRightLeft
+                      className="size-4 transition-transform duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
+                      style={{ transform: `rotate(${swapTurns}deg)` }}
+                    />
                   </Button>
                   <div className="flex-1 space-y-1.5">
-                    <label className="text-xs text-muted-foreground">目标货币</label>
+                    <label htmlFor="target-currency" className="text-xs text-muted-foreground">目标货币</label>
                     <Select value={targetCurrency} onValueChange={setTargetCurrency}>
-                      <SelectTrigger className="h-11">
+                      <SelectTrigger id="target-currency" className="h-11">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
                         {CURRENCIES.map((c) => (
-                          <SelectItem key={c.code} value={c.code}>
+                          <SelectItem key={c.code} value={c.code} disabled={c.code === baseCurrency}>
                             {c.code} · {c.name}
                           </SelectItem>
                         ))}
@@ -189,7 +195,8 @@ export default function ExchangeSection() {
                 </div>
 
                 {/* 当前汇率大卡 + 走势小图 */}
-                <div className="rounded-xl bg-gradient-to-br from-info/10 via-info/5 to-transparent p-5">
+                <div className="relative overflow-hidden rounded-xl border border-info/15 bg-gradient-to-br from-info/10 via-info/5 to-transparent p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)]">
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-info/40 to-transparent" />
                   <div className="flex items-center justify-between mb-3">
                     <span className="text-sm font-medium text-muted-foreground">
                       {customRate.pair}
@@ -229,9 +236,9 @@ export default function ExchangeSection() {
                       <div className="flex gap-1">
                         <button
                           onClick={() => setHistoryDays(7)}
-                          className={`text-[10px] px-2 py-0.5 rounded ${
+                          className={`text-[10px] px-2 py-0.5 rounded transition-colors ${
                             historyDays === 7
-                              ? 'bg-info/20 text-info-foreground'
+                              ? 'bg-white text-foreground shadow-sm ring-1 ring-inset ring-white/70'
                               : 'text-muted-foreground hover:bg-muted/50'
                           }`}
                         >
@@ -239,9 +246,9 @@ export default function ExchangeSection() {
                         </button>
                         <button
                           onClick={() => setHistoryDays(30)}
-                          className={`text-[10px] px-2 py-0.5 rounded ${
+                          className={`text-[10px] px-2 py-0.5 rounded transition-colors ${
                             historyDays === 30
-                              ? 'bg-info/20 text-info-foreground'
+                              ? 'bg-white text-foreground shadow-sm ring-1 ring-inset ring-white/70'
                               : 'text-muted-foreground hover:bg-muted/50'
                           }`}
                         >
@@ -261,10 +268,12 @@ export default function ExchangeSection() {
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <label className="text-xs text-muted-foreground">{baseCurrency}</label>
+                      <label htmlFor="exchange-amount" className="text-xs text-muted-foreground">{baseCurrency}</label>
                       <div className="relative">
                         <Input
+                          id="exchange-amount"
                           type="number"
+                          min={0}
                           value={amount}
                           onChange={(e) => setAmount(e.target.value)}
                           className="h-11 pr-12 font-medium tabular-nums"
@@ -275,9 +284,10 @@ export default function ExchangeSection() {
                       </div>
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-xs text-muted-foreground">{targetCurrency}</label>
+                      <label htmlFor="exchange-result" className="text-xs text-muted-foreground">{targetCurrency}</label>
                       <div className="relative">
                         <Input
+                          id="exchange-result"
                           type="text"
                           readOnly
                           value={convertedAmount.toLocaleString('zh-CN', {
@@ -311,13 +321,14 @@ export default function ExchangeSection() {
                     {popularRates.map((rate, i) => {
                       const up = rate.trend === 'up';
                       return (
-                        <motion.div
+                        <motion.button
                           key={rate.id}
+                          type="button"
                           initial={{ opacity: 0, y: 8 }}
                           whileInView={{ opacity: 1, y: 0 }}
                           viewport={{ once: true }}
                           transition={{ duration: 0.3, delay: i * 0.05 }}
-                          className="flex items-center justify-between rounded-lg border border-border/40 bg-background/60 p-3 hover:bg-muted/40 transition-colors cursor-pointer"
+                          className="flex w-full items-center justify-between rounded-lg border border-border/40 bg-background/60 p-3 text-left hover:bg-muted/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/30"
                           onClick={() => {
                             setBaseCurrency(rate.baseCurrency);
                             setTargetCurrency(rate.targetCurrency);
@@ -347,7 +358,7 @@ export default function ExchangeSection() {
                               {rate.changePercent.toFixed(2)}%
                             </div>
                           </div>
-                        </motion.div>
+                        </motion.button>
                       );
                     })}
                   </div>

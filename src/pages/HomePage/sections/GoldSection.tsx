@@ -32,8 +32,13 @@ function GoldCard({ price, index, historyData }: { price: IGoldPrice; index: num
       viewport={{ once: true }}
       transition={{ duration: 0.4, delay: index * 0.08, ease: [0.16, 1, 0.3, 1] }}
       whileHover={{ y: -3, transition: { duration: 0.2 } }}
-      className="rounded-xl border border-border/40 bg-card/80 p-5 hover:shadow-md transition-shadow flex flex-col"
+      className="group relative flex flex-col overflow-hidden rounded-xl border border-amber-900/10 bg-card/85 p-5 ring-1 ring-inset ring-amber-200/30 shadow-[0_14px_34px_-26px_rgba(120,80,10,0.35)] transition-shadow duration-300 hover:shadow-[0_20px_40px_-24px_rgba(146,98,18,0.45)]"
     >
+      {/* 香槟金扫光：hover 时掠过卡片表面 */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-amber-200/25 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-full"
+      />
       <div className="flex items-start justify-between mb-3">
         <div>
           <h3 className="text-sm font-semibold text-foreground">{price.name}</h3>
@@ -135,7 +140,7 @@ export default function GoldSection() {
       viewport={{ once: true }}
       transition={{ duration: 0.5, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
     >
-      <Card className="border-border/40 bg-card/70 backdrop-blur-sm shadow-sm">
+      <Card className="relative overflow-hidden border-border/60 bg-card/80 shadow-[0_18px_40px_-30px_rgba(24,39,75,0.35)] ring-1 ring-inset ring-white/60 backdrop-blur-sm">
         <CardHeader className="flex flex-row items-center justify-between pb-2">
           <div className="flex items-center gap-2">
             <div className="size-9 rounded-lg bg-warning/15 text-warning flex items-center justify-center">
@@ -143,7 +148,7 @@ export default function GoldSection() {
             </div>
             <div>
               <CardTitle className="text-lg font-semibold">黄金价格</CardTitle>
-              <p className="text-xs text-muted-foreground">多品类金价实时追踪</p>
+              <p className="text-xs text-muted-foreground">模拟金价 · 多品类走势追踪</p>
             </div>
           </div>
           <Button variant="ghost" size="icon" onClick={handleRefresh} aria-label="刷新金价">
@@ -173,33 +178,36 @@ export default function GoldSection() {
                 className="space-y-5"
               >
                 {/* 金价走势概览条 */}
-                <div className="flex flex-wrap items-center gap-4 rounded-lg bg-gradient-to-r from-warning/10 via-warning/5 to-transparent p-4 border border-warning/10">
+                <div className="relative overflow-hidden rounded-xl border border-amber-500/25 bg-gradient-to-r from-[#241a0b] via-[#2c2110] to-[#171208] p-4 text-amber-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/50 to-transparent" />
+                  <div className="relative flex flex-wrap items-center gap-4">
                   <div className="flex items-center gap-2">
-                    <Gem className="size-5 text-warning" />
+                    <Gem className="size-5 text-amber-300" />
                     <span className="text-sm font-medium">黄金市场概览</span>
                   </div>
                   <div className="flex items-center gap-4 flex-wrap ml-auto">
                     <div className="flex items-center gap-1.5">
-                      <Minus className="size-3 text-muted-foreground" />
-                      <span className="text-xs text-muted-foreground">国内金价</span>
+                      <Minus className="size-3 text-amber-200/40" />
+                      <span className="text-xs text-amber-200/80">国内金价</span>
                       <span className="text-sm font-semibold tabular-nums">
                         ¥{domesticGold?.price.toFixed(2) ?? '--'}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <Minus className="size-3 text-muted-foreground" />
-                      <span className="text-xs text-muted-foreground">国际金价</span>
+                      <Minus className="size-3 text-amber-200/40" />
+                      <span className="text-xs text-amber-200/80">国际金价</span>
                       <span className="text-sm font-semibold tabular-nums">
                         ${internationalGold?.price.toFixed(2) ?? '--'}
                       </span>
                     </div>
+                  </div>
                   </div>
                 </div>
 
                 {/* 金价卡片网格 */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                   {goldPrices.map((price, i) => {
-                    const historyRaw = generateMockGoldHistory(i, 30, refreshKey);
+                    const historyRaw = generateMockGoldHistory(i, 30, refreshKey, price.price);
                     const historyData = historyRaw.map((p) => ({
                       date: p.date,
                       value: p.price,
@@ -226,3 +234,4 @@ export default function GoldSection() {
     </motion.section>
   );
 }
+

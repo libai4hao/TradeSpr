@@ -62,7 +62,8 @@
   --font-serif:
     'Geist', 'Geist Fallback', ui-serif, Georgia, Cambria, 'Times New Roman',
     Times, serif;
-  --font-mono: Source Code Pro, monospace;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', 'Cascadia Mono', Consolas,
+    'Liberation Mono', Menlo, monospace;
   --radius: 0.5rem;
   --shadow-x: 0px;
   --shadow-y: 2px;
@@ -127,9 +128,10 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  --font-sans: 'Space Grotesk', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;;
-  --font-mono: var(--font-mono);
-  --font-serif: var(--font-serif);
+  --font-sans: 'Space Grotesk', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', 'Cascadia Mono', Consolas,
+    'Liberation Mono', Menlo, monospace;
+  --font-serif: 'Geist', ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif;
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -144,6 +146,56 @@
   --shadow-lg: var(--shadow-lg);
   --shadow-xl: var(--shadow-xl);
   --shadow-2xl: var(--shadow-2xl);
+}
+
+/**
+ * FX 模拟舱：作用域内暗色终端主题。
+ * .fx-cockpit 用于舱体（含网格与顶部环境光），.fx-surface 用于挂在 body 上的
+ * 弹层（Dialog / Select），二者共享同一套暗色令牌，不改动全站浅色基底。
+ */
+.fx-cockpit,
+.fx-surface {
+  color-scheme: dark;
+
+  --background: hsl(222 47% 4%);
+  --foreground: hsl(210 40% 96%);
+  --card: hsl(222 36% 7%);
+  --card-foreground: hsl(210 40% 96%);
+  --popover: hsl(222 38% 9%);
+  --popover-foreground: hsl(210 40% 96%);
+  --primary: hsl(187 85% 53%);
+  --primary-foreground: hsl(222 47% 5%);
+  --secondary: hsl(222 28% 13%);
+  --secondary-foreground: hsl(210 40% 96%);
+  --muted: hsl(222 28% 11%);
+  --muted-foreground: hsl(215 18% 66%);
+  --accent: hsl(222 28% 15%);
+  --accent-foreground: hsl(210 40% 96%);
+  --info: hsl(199 89% 60%);
+  --destructive: hsl(0 72% 60%);
+  --success: hsl(152 62% 46%);
+  --warning: hsl(38 92% 58%);
+  --border: hsl(217 30% 18%);
+  --input: hsl(217 30% 20%);
+  --ring: hsl(187 85% 53%);
+
+  color: var(--foreground);
+  background-color: hsl(222 47% 4%);
+}
+
+/* 舱内点阵网格 + 顶部环境光：只做纵深，不抢数据 */
+.fx-cockpit::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(120% 90% at 50% -20%, hsl(187 85% 53% / 0.16), transparent 62%),
+    linear-gradient(to right, hsl(210 40% 96% / 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, hsl(210 40% 96% / 0.035) 1px, transparent 1px);
+  background-size: 100% 100%, 56px 56px, 56px 56px;
+  -webkit-mask-image: radial-gradient(130% 95% at 50% 0%, #000 45%, transparent 82%);
+  mask-image: radial-gradient(130% 95% at 50% 0%, #000 45%, transparent 82%);
 }
 
 /**

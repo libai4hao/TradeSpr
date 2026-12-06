@@ -1,21 +1,15 @@
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  RefreshCw,
   Gem,
   Sun,
   ArrowRightLeft,
-  MapPin,
   LineChart,
-  Play,
-  Pause,
   Clock,
   RotateCcw,
-  CalendarClock,
   Rocket,
   Sparkles,
   Globe,
-  FastForward,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -25,37 +19,45 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Badge } from '@/components/ui/badge';
 import WeatherSection from './sections/WeatherSection';
 import WeatherAlertSection from './sections/WeatherAlertSection';
 import ExchangeSection from './sections/ExchangeSection';
 
-import { generateMockWeather, type IWeather } from '@/data/weather';
+import type { WeatherServiceResponse } from '@/services/weather';
 import { TIMELINES } from '@/data/forex-trading';
 
 const GoldSection = lazy(() => import('./sections/GoldSection'));
 const ForexTradingSection = lazy(() => import('./sections/ForexTradingSection'));
 
-const logger = {
-  debug: (...args: unknown[]) => console.debug('[app]', ...args),
-  info: (...args: unknown[]) => console.info('[app]', ...args),
-  warn: (...args: unknown[]) => console.warn('[app]', ...args),
-  error: (...args: unknown[]) => console.error('[app]', ...args),
-  log: (...args: unknown[]) => console.log('[app]', ...args),
-}
-function formatTime(date: Date) {
+/** 电子屏日期：2026.12.06 */
+function formatSimDate(date: Date) {
   const pad = (n: number) => n.toString().padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  return `${date.getFullYear()}.${pad(date.getMonth() + 1)}.${pad(date.getDate())}`;
 }
 
-function formatDateTimeShort(date: Date) {
+/** 电子屏时间：22:04 */
+function formatSimTime(date: Date) {
   const pad = (n: number) => n.toString().padStart(2, '0');
-  return `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function formatDateTimeFull(date: Date) {
-  const pad = (n: number) => n.toString().padStart(2, '0');
-  return `${date.getFullYear()}年${pad(date.getMonth() + 1)}月${pad(date.getDate())}日 ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+/** 顶栏时钟：独立组件，避免每秒重渲染整棵页面树 */
+function LiveClock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <div className="text-right leading-none">
+      <div className="font-mono text-sm font-semibold tabular-nums text-foreground">
+        {formatSimTime(now)}
+      </div>
+      <div className="mt-1 text-[10px] text-muted-foreground">
+        {formatSimDate(now).replace(/\./g, '/')}
+      </div>
+    </div>
+  );
 }
 
 const CITY_COORDS: Record<string, { lat: number; lon: number }> = {
@@ -82,10 +84,6 @@ function findNearestCity(lat: number, lon: number): string {
   return bestCity;
 }
 
-function getWeatherByCity(city: string): IWeather {
-  return generateMockWeather(city, 0).weather;
-}
-
 const DEFAULT_CITY = '上海';
 
 type TabId = 'weather' | 'exchange' | 'gold' | 'forex';
@@ -98,7 +96,18 @@ const TABS: { id: TabId; label: string; icon: typeof Sun }[] = [
 ];
 
 // 时光机：可选的历史节点（近期 + 年份级）
-const TIME_MACHINE_NODES = [
+type TimeMachineNode = {
+  id: string;
+  label: string;
+  group: string;
+  offsetHours?: number;
+  offsetDays?: number;
+  /** 年份级节点：落到对应虚拟时间线内最接近该年 1 月 1 日的时点 */
+  targetYear?: number;
+};
+
+const TIME_MACHINE_NODES: TimeMachineNode[] = [
+  { id: 'now', label: '现在', offsetHours: 0, group: '现在' },
   // { id: '1h', label: '1 小时前', offsetHours: -1, group: '近期' },
   // { id: '6h', label: '6 小时前', offsetHours: -6, group: '近期' },
   { id: '1d', label: '1 天前', offsetHours: -24, group: '近期' },
@@ -111,11 +120,11 @@ const TIME_MACHINE_NODES = [
   { id: '1y', label: '1 年前', offsetDays: -365, group: '历史' },
   { id: 'y5y', label: '5 年前', offsetDays: -5 * 365, group: '历史深处' },
   { id: 'y10y', label: '10 年前', offsetDays: -10 * 365, group: '历史深处' },
-  { id: 'y2020', label: '2020 年', offsetHours: -(2024 - 2020) * 365 * 24, group: '历史深处' },
-  { id: 'y2015', label: '2015 年', offsetHours: -(2024 - 2015) * 365 * 24, group: '历史深处' },
-  { id: 'y2012', label: '2012 年', offsetHours: -(2024 - 2012) * 365 * 24, group: '历史深处' },
-  { id: 'y2010', label: '2010 年', offsetHours: -(2024 - 2010) * 365 * 24, group: '历史深处' },
-  { id: 'y2006', label: '2006 年', offsetHours: -(2024 - 2006) * 365 * 24, group: '历史深处' },
+  { id: 'y2020', label: '2020 年', targetYear: 2020, group: '历史深处' },
+  { id: 'y2015', label: '2015 年', targetYear: 2015, group: '历史深处' },
+  { id: 'y2012', label: '2012 年', targetYear: 2012, group: '历史深处' },
+  { id: 'y2010', label: '2010 年', targetYear: 2010, group: '历史深处' },
+  { id: 'y2006', label: '2006 年', targetYear: 2006, group: '历史深处' },
 ];
 
 const SPEED_OPTIONS = [
@@ -129,19 +138,8 @@ const SPEED_OPTIONS = [
   { value: 5256000, label: '一眼万年', type: 'warp' },
 ];
 
-function getSpeedLabel(val: number): string {
-  const opt = SPEED_OPTIONS.find((o) => o.value === val);
-  return opt ? opt.label : `${val}x`;
-}
-
-function isHyperSpeed(val: number): boolean {
-  return val >= 525600;
-}
-
 export default function HomePage() {
-  const [activeTab, setActiveTab] = useState<TabId>('weather');
-  const [lastUpdate, setLastUpdate] = useState(() => formatTime(new Date()));
-  const [refreshing, setRefreshing] = useState(false);
+  const [activeTab, setActiveTab] = useState<TabId>('gold');
 
   // 定位相关
   const [locating, setLocating] = useState(false);
@@ -149,17 +147,20 @@ export default function HomePage() {
   const [activeCity, setActiveCity] = useState(DEFAULT_CITY);
   const [isLocated, setIsLocated] = useState(false);
   const [alertDismissed, setAlertDismissed] = useState(false);
+  const [weatherData, setWeatherData] = useState<WeatherServiceResponse | null>(null);
 
   // FX 时间加速 & 时光机
   const [simTime, setSimTime] = useState(() => new Date(Date.now() - 7 * 86400000));
+  const [currentTimeMs, setCurrentTimeMs] = useState(() => Date.now());
   const [speed, setSpeed] = useState(1);
   const [isRunning, setIsRunning] = useState(false); // 初始不运行
   const [simStarted, setSimStarted] = useState(false); // 是否已开始模拟
   const [initialBalance, setInitialBalance] = useState(10000);
   const [timeMachineId, setTimeMachineId] = useState('7d');
   const [timelineId, setTimelineId] = useState('current');
-  const simTimeRef = useRef(simTime);
-  simTimeRef.current = simTime;
+  const [simStartTime, setSimStartTime] = useState<Date | null>(null);
+  const [activeNewsId, setActiveNewsId] = useState<string | null>(null);
+  const [isWarping, setIsWarping] = useState(false);
 
   // 当前时间线对象与起止时间（current 终点=now）
   const currentTimeline = useMemo(
@@ -169,55 +170,55 @@ export default function HomePage() {
   const { timelineStartMs, timelineEndMs } = useMemo(() => {
     const start = new Date(currentTimeline.startYear, 0, 1).getTime();
     if (timelineId === 'current') {
-      return { timelineStartMs: start, timelineEndMs: Date.now() };
+      return { timelineStartMs: start, timelineEndMs: currentTimeMs };
     }
     return { timelineStartMs: start, timelineEndMs: start + currentTimeline.durationDays * 86400000 };
-  }, [currentTimeline, timelineId]);
+  }, [currentTimeline, timelineId, currentTimeMs]);
   const timelineProgress = useMemo(() => {
     const total = timelineEndMs - timelineStartMs;
     if (total <= 0) return 0;
     return Math.min(100, Math.max(0, ((simTime.getTime() - timelineStartMs) / total) * 100));
   }, [simTime, timelineStartMs, timelineEndMs]);
 
-  // 当前天气
-  const currentWeather = useMemo(() => getWeatherByCity(activeCity), [activeCity]);
-
-  // 全局时间每 60s 更新
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setLastUpdate(formatTime(new Date()));
-    }, 60000);
-    return () => clearInterval(timer);
+  // 告警只使用天气区块实际上报的数据，且城市必须匹配。
+  const currentWeather = weatherData?.weather.city === activeCity ? weatherData.weather : null;
+  const handleWeatherDataChange = useCallback((data: WeatherServiceResponse | null) => {
+    setWeatherData(data);
   }, []);
 
   // FX 模拟时间推进
   useEffect(() => {
     if (!isRunning || speed === 0 || !simStarted) return;
-    const baseInterval = 2000; // 基础每 2 秒
-    const tickMs = Math.max(4, baseInterval / speed);
+    const baseInterval = 2000;
+    const tickMs = Math.max(50, baseInterval / speed);
+    const simulatedDeltaMs = speed * tickMs;
 
     const timer = setInterval(() => {
-      setSimTime((prev) => {
-        const next = new Date(prev.getTime() + 2000); // 每 tick 模拟时间前进 2 秒真实时间 × speed
-        return next;
-      });
+      setSimTime((prev) => new Date(prev.getTime() + simulatedDeltaMs));
     }, tickMs);
 
     return () => clearInterval(timer);
-  }, [isRunning, speed]);
+  }, [isRunning, speed, simStarted]);
 
-  const handleRefreshAll = async () => {
-    setRefreshing(true);
-    setLastUpdate(formatTime(new Date()));
-    await new Promise((r) => setTimeout(r, 800));
-    setRefreshing(false);
-  };
+  // 超光速 / 一眼万年：短暂点亮流光边框（由事件触发，避免 effect 内同步 setState）
+  const warpTimerRef = useRef<number | null>(null);
+  const triggerWarp = useCallback(() => {
+    setIsWarping(true);
+    if (warpTimerRef.current) window.clearTimeout(warpTimerRef.current);
+    warpTimerRef.current = window.setTimeout(() => setIsWarping(false), 900);
+  }, []);
 
-  const handleWeatherRefresh = () => {
-    setLastUpdate(formatTime(new Date()));
-  };
+  useEffect(() => () => {
+    if (warpTimerRef.current) window.clearTimeout(warpTimerRef.current);
+  }, []);
+
+  const handleSpeedSelect = useCallback((value: number) => {
+    setSpeed(value);
+    if (value >= 525600) triggerWarp();
+  }, [triggerWarp]);
 
   const handleCityChange = useCallback((city: string) => {
+    setWeatherData(null);
     setActiveCity(city);
     setIsLocated(false);
     setLocationError(null);
@@ -226,6 +227,7 @@ export default function HomePage() {
 
   const handleLocate = useCallback(() => {
     if (!navigator.geolocation) {
+      setAlertDismissed(false);
       setLocationError('您的浏览器不支持定位功能');
       return;
     }
@@ -244,12 +246,14 @@ export default function HomePage() {
         try {
           const { latitude, longitude } = position.coords;
           const city = findNearestCity(latitude, longitude);
+          setWeatherData(null);
           setActiveCity(city);
           setIsLocated(true);
+          setAlertDismissed(false);
           setLocationError(null);
           setLocating(false);
-          logger.info('定位成功，当前城市:', city);
-        } catch (err) {
+          console.info('[HomePage] 定位成功，当前城市:', city);
+        } catch {
           setLocationError('无法解析当前位置，请稍后重试。');
           setLocating(false);
         }
@@ -270,7 +274,7 @@ export default function HomePage() {
         }
         setLocationError(msg);
         setLocating(false);
-        logger.warn('定位失败:', error.message);
+        console.warn('[HomePage] 定位失败:', error.message);
       },
       {
         enableHighAccuracy: false,
@@ -281,6 +285,7 @@ export default function HomePage() {
   }, []);
 
   const handleDismissAlert = useCallback(() => {
+    setLocationError(null);
     setAlertDismissed(true);
   }, []);
 
@@ -290,44 +295,59 @@ export default function HomePage() {
     setActiveTab('weather');
   }, []);
 
-  const showAlert = !alertDismissed || locating || !!locationError;
+  const showAlert = !alertDismissed;
 
   // 时光机：跳转到指定历史节点
   const handleTimeTravel = (nodeId: string) => {
+    if (simStarted) return;
     const node = TIME_MACHINE_NODES.find((n) => n.id === nodeId);
     if (!node) return;
     setTimeMachineId(nodeId);
-    // 当前时间线节点（近期/中期/1年内）= current 时间线
-    const currentTlIds = new Set(['1h', '6h', '1d', '7d', '15d', '1m', '2m', '3m', '6m', '1y']);
+    setSimStartTime(null);
+    // 当前时间线节点（现在/近期/中期/1年内）= current 时间线
+    const currentTlIds = new Set(['now', '1h', '6h', '1d', '7d', '15d', '1m', '2m', '3m', '6m', '1y']);
     // 历史深处节点 → 对应虚拟时间线
     const tlMap: Record<string, string> = {
       y5y: 'fx-warrior',
       y10y: 'fx-warrior',
       y2006: 'fx-warrior',
       y2010: 'trend-hunter',
+      y2012: 'trend-hunter',
       y2015: 'trend-hunter',
       y2020: 'volatility-king',
     };
     const isCurrent = currentTlIds.has(nodeId);
     const newTlId = isCurrent ? 'current' : tlMap[nodeId] ?? 'fx-warrior';
 
+    // 大跨度年份跳转时点亮流光，强化“穿越”反馈
+    if (node.targetYear !== undefined) triggerWarp();
+
     // 计算 simTime
     if (newTlId === 'current') {
       // 当前时间线：时光机节点对应真实过去时间
       const now = new Date();
-      const offsetMs = node.offsetHours
+      setCurrentTimeMs(now.getTime());
+      const offsetMs = node.offsetHours !== undefined
         ? node.offsetHours * 3600 * 1000
         : (node.offsetDays ?? 0) * 86400000;
       const target = new Date(now.getTime() + offsetMs);
       setSimTime(target);
     } else {
-      // 虚拟时间线：从该时间线终点倒数第 7 天开始
+      // 虚拟时间线：年份节点落到该时间线内最接近目标年的时点，其余节点从终点前 7 天切入
       const tl = TIMELINES.find((t) => t.id === newTlId);
       if (tl) {
         const startDate = new Date(tl.startYear, 0, 1);
         const endDate = new Date(startDate.getTime() + tl.durationDays * 86400000);
-        const sevenDaysBeforeEnd = new Date(endDate.getTime() - 7 * 86400000);
-        setSimTime(sevenDaysBeforeEnd);
+        if (node.targetYear !== undefined) {
+          const targetMs = new Date(node.targetYear, 0, 1).getTime();
+          const clampedMs = Math.min(
+            Math.max(targetMs, startDate.getTime()),
+            endDate.getTime() - 86400000,
+          );
+          setSimTime(new Date(clampedMs));
+        } else {
+          setSimTime(new Date(endDate.getTime() - 7 * 86400000));
+        }
       }
     }
 
@@ -337,23 +357,51 @@ export default function HomePage() {
     }
   };
 
-  const handleReturnToNow = () => {
-    // 回到最近的过去节点（7 天前）+ 当前时间线
+  const handleTimelineChange = (newTimelineId: string) => {
+    if (simStarted) return;
+    const timeline = TIMELINES.find((t) => t.id === newTimelineId);
+    if (!timeline) return;
+
+    const startMs = new Date(timeline.startYear, 0, 1).getTime();
+    const nowMs = Date.now();
+    const endMs = newTimelineId === 'current'
+      ? nowMs
+      : startMs + timeline.durationDays * 86400000;
+    if (newTimelineId === 'current') setCurrentTimeMs(nowMs);
+    setTimelineId(newTimelineId);
     setTimeMachineId('7d');
+    setSimStartTime(null);
+    setSimTime(new Date(endMs - 7 * 86400000));
+    setIsRunning(false);
+  };
+
+  const handleReturnToNow = () => {
+    if (simStarted) return;
+    setTimeMachineId('now');
+    setSimStartTime(null);
     const now = new Date();
-    setSimTime(new Date(now.getTime() - 7 * 24 * 3600 * 1000));
+    setCurrentTimeMs(now.getTime());
+    setSimTime(now);
     if (timelineId !== 'current') {
       setTimelineId('current');
     }
   };
 
   const isTimeTraveling = timeMachineId !== 'now';
+  const activeNews = currentTimeline.news.find((n) => n.id === activeNewsId) ?? null;
+  const speedText = SPEED_OPTIONS.find((o) => o.value === speed)?.label ?? `${speed}x`;
+  const simStatus = !simStarted
+    ? { label: '待启动', dot: 'bg-slate-400' }
+    : isRunning
+      ? { label: '运行中', dot: 'bg-emerald-400' }
+      : { label: '已暂停', dot: 'bg-amber-300' };
   const handleSkipToEnd = () => {
     const tl = TIMELINES.find((t) => t.id === timelineId);
     if (!tl) return;
     let endDate: Date;
     if (timelineId === 'current') {
       endDate = new Date();
+      setCurrentTimeMs(endDate.getTime());
     } else {
       const startDate = new Date(tl.startYear, 0, 1);
       endDate = new Date(startDate.getTime() + tl.durationDays * 86400000);
@@ -364,30 +412,28 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-primary/5 via-background to-info/5">
-      {/* 顶部 Header */}
-      <header className="sticky top-0 z-50 w-full bg-background/70 backdrop-blur-md border-b border-border/30">
-        <div className="max-w-5xl xl:max-w-7xl 2xl:max-w-[1440px] mx-auto px-4 md:px-6 flex h-16 items-center justify-between">
+      {/* 单层灵动顶栏：品牌 + 胶囊导航 + 本地时钟 */}
+      <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/80 backdrop-blur-xl">
+        <div className="max-w-5xl xl:max-w-7xl 2xl:max-w-[1440px] mx-auto px-3 sm:px-4 md:px-6 flex h-14 md:h-16 items-center gap-2 sm:gap-3 md:gap-5">
           <motion.div
             initial={{ opacity: 0, x: -10 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.5, ease: 'easeOut' }}
-            className="flex items-center gap-3"
+            className="flex shrink-0 items-center gap-2.5"
           >
-            <div className="size-9 rounded-lg bg-gradient-to-br from-primary to-warning text-primary-foreground flex items-center justify-center shadow-sm">
-              <Gem className="size-5" />
+            <div className="size-8 md:size-9 rounded-lg bg-gradient-to-br from-primary to-warning text-primary-foreground flex items-center justify-center shadow-sm ring-1 ring-inset ring-white/40">
+              <Gem className="size-4 md:size-5" />
             </div>
-            <div>
-              <h1 className="text-lg font-bold tracking-tight leading-tight">股真人</h1>
-              <p className="text-xs text-muted-foreground leading-tight">实时数据查询</p>
+            <div className="hidden sm:block">
+              <h1 className="text-base font-bold tracking-tight leading-tight">股真人</h1>
+              <p className="text-[11px] text-muted-foreground leading-tight">天气实况 · 模拟市场</p>
             </div>
           </motion.div>
-        </div>
-      </header>
 
-      {/* Tab 导航 */}
-      <nav className="sticky top-16 z-40 w-full bg-background/70 backdrop-blur-md border-b border-border/30">
-        <div className="max-w-5xl xl:max-w-7xl 2xl:max-w-[1440px] mx-auto px-4 md:px-6">
-          <div className="flex items-center gap-1 py-2 overflow-x-auto scrollbar-hide">
+          <nav
+            aria-label="模块切换"
+            className="mx-auto flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-full border border-border/60 bg-card/60 p-1 shadow-[0_1px_2px_rgba(24,39,75,0.04)] backdrop-blur-sm scrollbar-hide"
+          >
             {TABS.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -395,24 +441,49 @@ export default function HomePage() {
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-1.5 px-3 md:px-4 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap transition-all ${
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`relative flex items-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1 md:px-4 md:text-sm ${
                     isActive
-                      ? 'bg-primary text-primary-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
+                      ? 'text-primary-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
-                  <Icon className="size-4" />
-                  {tab.label}
+                  {isActive && (
+                    <motion.span
+                      layoutId="nav-pill"
+                      className="absolute inset-0 rounded-full bg-primary shadow-sm"
+                      transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+                    />
+                  )}
+                  <span className="relative z-10 flex items-center gap-1 sm:gap-1.5">
+                    <Icon className="size-3.5 sm:size-4" />
+                    {tab.label}
+                  </span>
                 </button>
               );
             })}
+          </nav>
+
+          <div className="hidden shrink-0 items-center gap-3 md:flex">
+            <LiveClock />
+            <span className="h-8 w-px bg-border/60" />
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <span
+                className={`size-1.5 rounded-full ${
+                  simStarted && isRunning
+                    ? 'bg-emerald-500 animate-pulse'
+                    : 'bg-muted-foreground/40'
+                }`}
+              />
+              {simStarted && isRunning ? '模拟运行中' : '实时数据'}
+            </span>
           </div>
         </div>
-      </nav>
+      </header>
 
       {/* 主内容区 */}
       <main className="max-w-5xl xl:max-w-7xl 2xl:max-w-[1440px] mx-auto px-4 md:px-6 py-6 md:py-8">
-       
+
         {/* 天气提醒横幅（只在天气 tab 且有提醒时显示） */}
         {activeTab === 'weather' && showAlert && (
           <motion.div
@@ -453,9 +524,9 @@ export default function HomePage() {
           >
             {activeTab === 'weather' && (
               <WeatherSection
-                onRefresh={handleWeatherRefresh}
                 city={activeCity}
                 onCityChange={handleCityChange}
+                onWeatherDataChange={handleWeatherDataChange}
                 onLocate={handleLocate}
                 locating={locating}
                 isLocated={isLocated}
@@ -463,145 +534,274 @@ export default function HomePage() {
             )}
             {activeTab === 'exchange' && <ExchangeSection />}
             {activeTab === 'gold' && <GoldSection />}
-            {activeTab === 'forex' && (
-              <div className="space-y-4">
-                {/* 时间控制条 */}
-                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border/40 bg-card/70 backdrop-blur-sm px-4 py-3">
-                  <div className="flex items-center gap-2">
-                    <CalendarClock className="size-4 text-muted-foreground" />
-                    <span className="text-sm font-medium">模拟时间</span>
-                    {isTimeTraveling && (
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] bg-purple-500/10 text-purple-600 border-purple-200"
-                      >
-                        时光机模式
-                      </Badge>
-                    )}
-                  </div>
-
-                  <div className="text-sm tabular-nums font-semibold ml-1">
-                    {formatDateTimeFull(simTime)}
-                  </div>
-
-                  <div className="ml-auto flex items-center gap-3">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs text-muted-foreground">时间加速</span>
-                      <span className="text-sm font-semibold text-primary tabular-nums">
-                        ×{getSpeedLabel(speed).replace('x', '')}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center bg-muted/40 rounded-md p-0.5 flex-wrap">
-                      {SPEED_OPTIONS.map((s) => (
-                        <button
-                          key={s.value}
-                          onClick={() => setSpeed(s.value)}
-                          className={`h-7 px-2 text-xs font-medium rounded transition-colors flex items-center gap-1 ${
-                            speed === s.value
-                              ? s.type === 'normal'
-                                ? 'bg-background text-foreground shadow-sm'
-                                : s.type === 'hyper'
-                                  ? 'bg-orange-500 text-white shadow-sm'
-                                  : 'bg-purple-600 text-white shadow-sm'
-                              : s.type === 'normal'
-                                ? 'text-muted-foreground hover:text-foreground'
-                                : s.type === 'hyper'
-                                  ? 'text-orange-600 hover:bg-orange-500/10'
-                                  : 'text-purple-600 hover:bg-purple-500/10'
-                          }`}
-                        >
-                          {s.type === 'hyper' && <Rocket className="size-3" />}
-                          {s.type === 'warp' && <Sparkles className="size-3" />}
-                          {s.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                   <div className="w-full space-y-2">
-                     <div className="flex items-center gap-2">
-                       <Clock className="size-3.5 text-muted-foreground shrink-0" />
-                       <span className="text-xs text-muted-foreground">模拟起点</span>
-                       {/* 本次模拟开始时间 */}
-                       <span className="text-xs">{simTime ? formatDateTimeFull(simTime) : '--'}</span>
-                       
-                       <Select value={timeMachineId} onValueChange={handleTimeTravel}>
-                         <SelectTrigger className="h-8 w-[130px] text-xs ml-auto">
-                           <SelectValue placeholder="选择时间节点" />
-                         </SelectTrigger>
-                         <SelectContent>
-                           {TIME_MACHINE_NODES.map((n) => (
-                             <SelectItem key={n.id} value={n.id} className="text-xs">
-                               {n.label}
-                             </SelectItem>
-                           ))}
-                         </SelectContent>
-                       </Select>
-
-                       {isTimeTraveling && (
-                         <Button
-                           variant="outline"
-                           size="sm"
-                           className="h-8 text-xs gap-1"
-                           onClick={handleReturnToNow}
-                         >
-                           <RotateCcw className="size-3.5" />
-                           回到现在
-                         </Button>
-                       )}
-                     </div>
-                   </div>
-
-                    {/* 时间线选择 + 进度条 */}
-                    <div className="w-full flex flex-wrap items-center gap-3 pt-2 border-t border-border/30">
-                      <div className="flex items-center gap-2">
-                        <Globe className="size-3.5 text-muted-foreground" />
-                        <span className="text-xs text-muted-foreground">时间线</span>
+                        {activeTab === 'forex' && (
+              <div
+                className="fx-cockpit relative isolate overflow-hidden rounded-2xl border border-white/10 p-3 md:p-4"
+                style={{ boxShadow: '0 30px 70px -32px rgba(2, 6, 23, 0.6)' }}
+              >
+                <div className="relative z-10 space-y-4">
+                  {/* 时间控制舱 */}
+                  <section
+                    className={`relative overflow-hidden rounded-xl border transition-colors duration-300 ${
+                      isWarping ? 'border-cyan-300/50' : 'border-white/10'
+                    }`}
+                    style={{
+                      backgroundImage:
+                        'linear-gradient(180deg, hsl(222 36% 9% / 0.94), hsl(222 47% 4% / 0.97))',
+                      boxShadow: 'inset 0 1px 0 hsl(210 40% 96% / 0.06)',
+                    }}
+                  >
+                    <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-300/60 to-transparent" />
+                    {isWarping && (
+                      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+                        <div className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 animate-pulse bg-gradient-to-r from-transparent via-cyan-300/80 to-transparent" />
+                        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(34,211,238,0.18),transparent_70%)]" />
                       </div>
-                      <Select
-                        value={timelineId}
-                        onValueChange={setTimelineId}
-                        disabled={simStarted && isRunning}
-                      >
-                        <SelectTrigger className="h-8 w-[200px] text-xs">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {TIMELINES.map((tl) => (
-                            <SelectItem key={tl.id} value={tl.id} className="text-xs">
-                              {tl.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                    )}
 
-                      <div className="flex-1 min-w-[200px]">
-                        <div className="flex items-center justify-between text-[11px] text-muted-foreground mb-1">
-                          <span>时间线进度</span>
-                          <span className="tabular-nums font-medium">{timelineProgress.toFixed(1)}%</span>
+                    <div className="relative z-10 space-y-4 p-4 md:p-5">
+                      {/* 主时钟 + 倍速拨盘 */}
+                      <div className="flex flex-wrap items-start justify-between gap-4">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.22em] text-white/35">
+                            <Clock className="size-3" />
+                            <span>sim clock</span>
+                            {isTimeTraveling && (
+                              <span className="rounded-full border border-amber-300/30 bg-amber-300/10 px-2 py-0.5 text-[10px] normal-case tracking-normal text-amber-200">
+                                时光机
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-2 flex items-baseline gap-2.5">
+                            <span className="font-mono text-[28px] font-semibold leading-none tracking-tight tabular-nums text-white md:text-[34px]">
+                              {formatSimTime(simTime)}
+                            </span>
+                            <span className="font-mono text-sm tabular-nums text-white/45">
+                              {formatSimDate(simTime)}
+                            </span>
+                          </div>
+                          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-white/45">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span
+                                className={`size-1.5 rounded-full ${simStatus.dot} ${
+                                  simStarted && isRunning ? 'animate-pulse' : ''
+                                }`}
+                              />
+                              {simStatus.label}
+                            </span>
+                            <span>
+                              起点{' '}
+                              <span className="font-mono tabular-nums text-white/70">
+                                {simStartTime ? formatSimDate(simStartTime) : '--'}
+                              </span>
+                            </span>
+                            <span>
+                              倍率{' '}
+                              <span className="font-mono tabular-nums text-cyan-300">
+                                {speedText}
+                              </span>
+                            </span>
+                            <span className="text-white/30">{currentTimeline.name}</span>
+                          </div>
                         </div>
-                        <div className="w-full h-1.5 rounded-full bg-border/50 overflow-hidden">
+
+                        <div className="flex flex-col items-end gap-1.5">
+                          <span className="text-[10px] uppercase tracking-[0.22em] text-white/35">
+                            speed
+                          </span>
+                          <div className="flex flex-wrap items-center justify-end gap-0.5 rounded-lg border border-white/10 bg-white/[0.03] p-0.5">
+                            {SPEED_OPTIONS.filter((s) => s.type === 'normal').map((s) => (
+                              <button
+                                key={s.value}
+                                onClick={() => handleSpeedSelect(s.value)}
+                                className={`h-7 w-9 rounded-md font-mono text-[11px] tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/50 ${
+                                  speed === s.value
+                                    ? 'bg-white text-slate-950 shadow-sm'
+                                    : 'text-white/45 hover:bg-white/10 hover:text-white'
+                                }`}
+                              >
+                                {s.label}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="flex items-center justify-end gap-1">
+                            {SPEED_OPTIONS.filter((s) => s.type !== 'normal').map((s) => {
+                              const active = speed === s.value;
+                              const isWarp = s.type === 'warp';
+                              return (
+                                <button
+                                  key={s.value}
+                                  onClick={() => handleSpeedSelect(s.value)}
+                                  className={`flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/50 ${
+                                    active
+                                      ? isWarp
+                                        ? 'border-purple-300/50 bg-purple-500/30 text-purple-100 shadow-[0_0_16px_rgba(168,85,247,0.45)]'
+                                        : 'border-amber-300/50 bg-amber-400/25 text-amber-100 shadow-[0_0_16px_rgba(251,191,36,0.4)]'
+                                      : isWarp
+                                        ? 'border-purple-300/20 text-purple-200/70 hover:border-purple-300/40 hover:text-purple-100'
+                                        : 'border-amber-300/20 text-amber-200/70 hover:border-amber-300/40 hover:text-amber-100'
+                                  }`}
+                                >
+                                  {isWarp ? (
+                                    <Sparkles className="size-3" />
+                                  ) : (
+                                    <Rocket className="size-3" />
+                                  )}
+                                  {s.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 时间线标尺 + 新闻锚点 */}
+                      <div className="rounded-lg border border-white/10 bg-black/25 px-3 py-2.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-white/40">时间线进度</span>
+                          <span className="font-mono font-medium tabular-nums text-white/75">
+                            {timelineProgress.toFixed(1)}%
+                          </span>
+                        </div>
+                        <div className="relative mt-2.5 h-7">
+                          <div className="absolute inset-x-0 top-[13px] h-1 rounded-full bg-white/10" />
                           <div
-                            className="h-full rounded-full bg-gradient-to-r from-primary to-primary/70 transition-all duration-300"
+                            className="absolute left-0 top-[13px] h-1 rounded-full bg-gradient-to-r from-cyan-400 via-sky-400 to-emerald-400 shadow-[0_0_12px_rgba(34,211,238,0.5)] transition-[width] duration-300"
                             style={{ width: `${timelineProgress}%` }}
                           />
+                          <div
+                            className="absolute top-[9px] size-2.5 -translate-x-1/2 rounded-full border-2 border-white bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,0.9)] transition-[left] duration-300"
+                            style={{ left: `${timelineProgress}%` }}
+                          />
+                          {timelineId !== 'current' &&
+                            currentTimeline.news.map((n) => {
+                              const pos = Math.min(
+                                100,
+                                Math.max(0, (n.dayOffset / currentTimeline.durationDays) * 100),
+                              );
+                              const active = activeNewsId === n.id;
+                              return (
+                                <button
+                                  key={n.id}
+                                  type="button"
+                                  onMouseEnter={() => setActiveNewsId(n.id)}
+                                  onMouseLeave={() => setActiveNewsId(null)}
+                                  onFocus={() => setActiveNewsId(n.id)}
+                                  onBlur={() => setActiveNewsId(null)}
+                                  onClick={() => setActiveNewsId(n.id)}
+                                  aria-label={n.headline}
+                                  className={`absolute top-[10px] size-2.5 -translate-x-1/2 rotate-45 border transition-transform hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60 ${
+                                    active
+                                      ? 'scale-125 border-amber-200 bg-amber-300'
+                                      : n.impact === 'bullish'
+                                        ? 'border-emerald-200/70 bg-emerald-400/80'
+                                        : n.impact === 'bearish'
+                                          ? 'border-rose-200/70 bg-rose-400/80'
+                                          : 'border-white/60 bg-white/60'
+                                  }`}
+                                  style={{ left: `${pos}%` }}
+                                />
+                              );
+                            })}
+                        </div>
+                        <div className="flex items-center justify-between font-mono text-[10px] tabular-nums text-white/30">
+                          <span>{formatSimDate(new Date(timelineStartMs))}</span>
+                          <span>{formatSimDate(new Date(timelineEndMs))}</span>
+                        </div>
+                        <div className="mt-1 min-h-[18px] text-[11px] leading-relaxed text-white/50">
+                          {activeNews ? (
+                            <span>
+                              <span className="font-mono tabular-nums text-amber-200">
+                                {formatSimDate(
+                                  new Date(timelineStartMs + activeNews.dayOffset * 86400000),
+                                )}
+                              </span>
+                              <span className="mx-1.5 text-white/25">·</span>
+                              {activeNews.headline}
+                            </span>
+                          ) : (
+                            <span className="text-white/35">
+                              {timelineId === 'current'
+                                ? '当前时间线不含历史新闻节点，切换到历史时间线可查看事件锚点'
+                                : '悬停菱形锚点查看该时间线的历史事件'}
+                            </span>
+                          )}
                         </div>
                       </div>
 
-                      {simStarted && (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          className="h-8 text-xs gap-1"
-                          onClick={handleSkipToEnd}
-                        >
-                          <FastForward className="size-3.5" />
-                          到达终点
-                        </Button>
-                      )}
+                      {/* 时光机节点 + 时间线切换 */}
+                      <div className="space-y-2.5 border-t border-white/10 pt-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="mr-1 shrink-0 text-[10px] uppercase tracking-[0.18em] text-white/35">
+                            time warp
+                          </span>
+                          {TIME_MACHINE_NODES.map((n) => {
+                            const active = timeMachineId === n.id;
+                            return (
+                              <button
+                                key={n.id}
+                                onClick={() => handleTimeTravel(n.id)}
+                                disabled={simStarted}
+                                className={`rounded-md border px-2 py-1 text-[11px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/50 ${
+                                  simStarted ? 'cursor-not-allowed opacity-40' : ''
+                                } ${
+                                  active
+                                    ? 'border-amber-300/50 bg-amber-300/15 text-amber-100'
+                                    : 'border-white/10 text-white/50 hover:border-white/25 hover:text-white/85'
+                                }`}
+                              >
+                                {n.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Globe className="size-3.5 text-white/35" />
+                          <Select
+                            value={timelineId}
+                            onValueChange={handleTimelineChange}
+                            disabled={simStarted}
+                          >
+                            <SelectTrigger className="h-8 w-[180px] border-white/10 bg-white/[0.04] text-xs text-white/80">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent className="fx-surface border-white/10 text-slate-100">
+                              {TIMELINES.map((tl) => (
+                                <SelectItem
+                                  key={tl.id}
+                                  value={tl.id}
+                                  className="text-xs"
+                                >
+                                  {tl.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          {isTimeTraveling && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-8 gap-1 border-white/15 bg-white/[0.03] text-xs text-white/80 hover:bg-white/10 hover:text-white"
+                              onClick={handleReturnToNow}
+                              disabled={simStarted}
+                            >
+                              <RotateCcw className="size-3.5" />
+                              返回最近
+                            </Button>
+                          )}
+                          {simStarted && (
+                            <span className="inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.03] px-2 py-1 text-[11px] text-white/45">
+                              <Clock className="size-3" />
+                              模拟进行中
+                            </span>
+                          )}
+                          <span className="ml-auto text-[11px] text-white/30">
+                            切换节点 / 时间线会重置模拟
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                </div>
+                  </section>
 
                 <ForexTradingSection
                   simTime={simTime}
@@ -609,9 +809,11 @@ export default function HomePage() {
                   isRunning={isRunning}
                   isTimeTraveling={isTimeTraveling}
                   timelineId={timelineId}
+                  timelineStartMs={timelineStartMs}
+                  timelineEndMs={timelineEndMs}
                   simStarted={simStarted}
                   initialBalance={initialBalance}
-                  onTimelineChange={setTimelineId}
+                  onTimelineChange={handleTimelineChange}
                   onStartSimulation={() => {
                     if (!(simTime instanceof Date) || isNaN(simTime.getTime()) || simTime.getTime() === 0) {
                       import('sonner').then(({ toast }) => {
@@ -619,6 +821,7 @@ export default function HomePage() {
                       });
                       return;
                     }
+                    setSimStartTime(simTime);
                     setSimStarted(true);
                     setIsRunning(true);
                   }}
@@ -626,10 +829,12 @@ export default function HomePage() {
                   onEndSimulation={() => {
                     setIsRunning(false);
                     setSimStarted(false);
+                    setSimStartTime(null);
                   }}
-                  onInitialBalanceChange={(val) => setInitialBalance(Math.max(100, val))}
+                  onInitialBalanceChange={(val) => setInitialBalance(Number.isFinite(val) ? Math.max(100, val) : 10000)}
                   onSkipToEnd={handleSkipToEnd}
                 />
+                </div>
               </div>
             )
           }
@@ -648,3 +853,4 @@ export default function HomePage() {
     </div>
   );
 }
+
