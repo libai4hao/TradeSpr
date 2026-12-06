@@ -16,11 +16,11 @@ bun run build:lark
 # 独立部署版本
 bun run build:standalone
 
-# 单元测试
-bun test
+# 单元测试（vitest）
+bun run test
 
 # 完整门禁
-bun run lint && bun test && bun run build
+bun run lint && bun run test && bun run build
 ```
 
 一条龙命令
@@ -64,30 +64,32 @@ http://localhost:18001/
 src/
 ├── index.tsx            # 应用入口、Router 与错误边界
 ├── App.tsx              # 路由配置（仅在 <Routes> 内增删 <Route>）
-├── index.css            # 全局样式 + 主题变量
+├── index.css            # 只做 @import（tailwind / 主题 / 字体）
+├── tailwind-theme.css   # 主题变量 + @theme inline 注册
 ├── components/          # 基础 UI 组件（禁止存放业务组件）
 │   ├── Layout.tsx       # 全局布局容器（含 <Outlet />）
 │   └── ui/              # shadcn/ui 内置组件（勿修改）
+├── config/              # 站点配置（版本号、风险提示文案等）
+├── data/                # 模拟数据（weather / exchange / gold / forex-trading）
+├── services/            # 外部接口封装（Open-Meteo 天气）
 ├── pages/               # 页面模块（每个页面一个目录）
-│   ├── <PageName>/      # 页面目录示例
-│   │   ├── PageName.tsx        # 页面入口文件与目录同名
-│   │   └── components/         # 页面专属组件
+│   ├── HomePage/        # 首页：天气 / 汇率 / 黄金 / FX 四模块
+│   │   ├── HomePage.tsx
+│   │   └── sections/
 │   └── NotFoundPage/
-│       └── NotFoundPage.tsx
 ├── hooks/               # 自定义 Hooks
 └── lib/                 # 工具函数（cn() 等）
 
-shared/
-└── static/              # 静态资源
-    ├── data/            # 数据文件（JSON）
-    └── images/          # 图片资源
+public/                  # 静态资源（favicon、图片等，Vite 原样拷贝）
 ```
+
+> 说明：`src/pages/ExamplePage` 为脚手架残留，未注册路由；`vite.config.ts` 中 `@shared` 别名指向的 `shared/` 目录并不存在，新增静态资源请放 `public/`，模拟数据放 `src/data/`。
 
 ---
 
 ## 应用入口
 
-- `src/App.tsx` 注册首页、模拟交易页与 404 页面
+- `src/App.tsx` 注册首页（`index`）与 404（`*`）两条路由
 - `src/components/Layout.tsx` 提供全局布局与 `<Outlet />`
 - `src/index.tsx` 负责 Provider、错误边界和基于 Vite `base` 的 Router 配置
 
@@ -107,11 +109,12 @@ shared/
 | 内容类型     | 放置位置                            |
 | ------------ | ----------------------------------- |
 | 新页面       | `src/pages/<PageName>/PageName.tsx` |
-| 页面专属组件 | `src/pages/<PageName>/components/`  |
+| 页面专属组件 | `src/pages/<PageName>/sections/`    |
 | 自定义 Hooks | `src/hooks/`                        |
 | 工具函数     | `src/lib/`                          |
-| 静态数据文件 | `shared/static/data/`               |
-| 静态图片     | `shared/static/images/`             |
+| 模拟数据     | `src/data/`                         |
+| 接口封装     | `src/services/`                     |
+| 静态图片     | `public/`                           |
 
 ---
 
@@ -121,11 +124,9 @@ shared/
 // @/ 别名 → src/
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
-
-// @shared/ 别名 → shared/
-import heroImage from "@shared/static/images/hero.png";
-import configData from "@shared/static/config.json";
 ```
+
+> `@shared` 别名在 `vite.config.ts` / `tsconfig.app.json` 中仍保留，但仓库没有 `shared/` 目录，暂勿使用。
 
 ---
 
@@ -138,7 +139,7 @@ import configData from "@shared/static/config.json";
 
 ## 主题变量
 
-主题色定义在 `src/index.css`，通过 `:root` CSS 变量 + `@theme inline` 注册到 Tailwind。
+主题色定义在 `src/tailwind-theme.css`（`:root` CSS 变量 + `@theme inline` 注册到 Tailwind），`src/index.css` 只负责 `@import` 汇总。
 
 
 | 用途     | Tailwind 类                   | CSS 变量                  |
