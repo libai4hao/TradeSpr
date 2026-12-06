@@ -10,9 +10,21 @@ OUTPUT_STATIC="$ROOT/dist/output_static"
 #   MIAODA_APP_ID            → /app/<appId> 作为客户端 base path
 #   MIAODA_RESOURCE_CDN_PREFIX → assets (JS/CSS) 的 CDN 前缀
 # CLI 注入约定见 miaoda-cli src/services/deploy/modern/atoms/build.ts
-# export CLIENT_BASE_PATH="${MIAODA_APP_ID:+/app/$MIAODA_APP_ID}"
-export CLIENT_BASE_PATH="/"
-export ASSETS_CDN_PATH="${MIAODA_RESOURCE_CDN_PREFIX:-/}"
+if [ -n "${CLIENT_BASE_PATH:-}" ]; then
+  msys_root="$(cd / && pwd -W)"
+  case "$CLIENT_BASE_PATH" in
+    "$msys_root"/*)
+      CLIENT_BASE_PATH="${CLIENT_BASE_PATH#"$msys_root"/}"
+      ;;
+  esac
+  export CLIENT_BASE_PATH
+elif [ -n "${MIAODA_APP_ID:-}" ]; then
+  # 不带前导斜杠，避免 Git Bash 将 /app/... 转换成 Windows 路径。
+  export CLIENT_BASE_PATH="app/$MIAODA_APP_ID"
+else
+  export CLIENT_BASE_PATH=""
+fi
+export ASSETS_CDN_PATH="${MIAODA_RESOURCE_CDN_PREFIX:-}"
 export STATIC_ASSETS_BASE_URL="${MIAODA_STATIC_CDN_PREFIX}"
 export NODE_ENV="${NODE_ENV:-production}"
 
@@ -20,7 +32,7 @@ export NODE_ENV="${NODE_ENV:-production}"
 rm -rf "$ROOT/dist"
 
 # 1. Vite 构建 → dist/client/（相对于项目根目录输出）
-bun x vite build --outDir "$ROOT/dist/client" --emptyOutDir
+node "$ROOT/scripts/build-vite.mjs" standalone --outDir "$ROOT/dist/client" --emptyOutDir
 
 # 2. public/ 静态资源 + HTML → dist/output/（模型 B：public = 应用根目录，同源 /app/<appId>/*）
 mkdir -p "$OUTPUT"
@@ -68,10 +80,15 @@ node -e '
 const fs = require("fs");
 const path = require("path");
 const dir = path.resolve("dist/output");
+const rawBase = process.env.CLIENT_BASE_PATH || "";
+const clientBase = rawBase.startsWith("/") || /^https?:\/\//.test(rawBase)
+  ? rawBase
+  : `/${rawBase}`;
+const normalizedClientBase = clientBase.endsWith("/") ? clientBase : `${clientBase}/`;
 const rules = [
-  [/\{\{basename\}\}/g, "/"],
-  [/\{\{appId\}\}/g, ""],
-  [/\{\{resourceCdnPrefix\}\}/g, "/"],
+  [/\{\{basename\}\}/g, normalizedClientBase],
+  [/\{\{appId\}\}/g, process.env.MIAODA_APP_ID || ""],
+  [/\{\{resourceCdnPrefix\}\}/g, process.env.ASSETS_CDN_PATH || "/"],
   [/\{\{staticAssetsBaseUrl\}\}/g, ""],
   [/\{\{API_BASE\}\}/gi, ""]
 ];

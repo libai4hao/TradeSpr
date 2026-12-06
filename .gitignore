@@ -59,6 +59,8 @@ pnpm-lock.yaml
 # Cache files
 .eslintcache
 *.tsbuildinfo
+*.bak
+*.bak.*
 
 # swc wasm
 .swc

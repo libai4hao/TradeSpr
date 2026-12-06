@@ -15,9 +15,13 @@ bun run build:lark
 
 # 独立部署版本
 bun run build:standalone
+
+# 单元测试
+bun test
+
+# 完整门禁
+bun run lint && bun test && bun run build
 ```
-
-
 
 一条龙命令
 
@@ -29,12 +33,18 @@ bun install && bun run dev
 bun run build && cd dist/output && bunx serve .
 ```
 
-
 本地验证
 
 http://localhost:18001/
 
 # 项目技术规范
+
+## 数据与部署说明
+
+- 天气默认请求 Open-Meteo 实时数据；接口不可用时降级为示例数据。设置 `VITE_WEATHER_SOURCE=mock` 可强制使用示例天气。
+- 汇率、黄金和外汇交易均为本地模拟数据，不接入券商，也不构成投资建议。
+- Miaoda 子路径部署由 `MIAODA_APP_ID` 生成 `/app/<appId>` 基础路径；独立部署可设置 `CLIENT_BASE_PATH` 覆盖。
+- `build:lark` 和 `build:standalone` 均通过 Node 包装脚本运行，可在 Windows、Linux 和 macOS 使用。
 
 ## 技术栈
 
@@ -52,11 +62,11 @@ http://localhost:18001/
 
 ```
 src/
-├── index.tsx            # 入口（勿修改）
-├── app.tsx              # 路由配置（仅在 <Routes> 内增删 <Route>）
+├── index.tsx            # 应用入口、Router 与错误边界
+├── App.tsx              # 路由配置（仅在 <Routes> 内增删 <Route>）
 ├── index.css            # 全局样式 + 主题变量
 ├── components/          # 基础 UI 组件（禁止存放业务组件）
-│   ├── layout.tsx       # 全局布局容器（含 <Outlet />）
+│   ├── Layout.tsx       # 全局布局容器（含 <Outlet />）
 │   └── ui/              # shadcn/ui 内置组件（勿修改）
 ├── pages/               # 页面模块（每个页面一个目录）
 │   ├── <PageName>/      # 页面目录示例
@@ -75,20 +85,18 @@ shared/
 
 ---
 
-## 模板初始状态
+## 应用入口
 
-- `app.tsx` 首页路由指向平台内置的 `<Welcome />` 组件
-- 开发时需将 `index` 路由替换为业务首页，并在 `pages/` 下创建对应页面目录
-- `layout.tsx` 为空壳容器（仅 `<Outlet />`），需根据需求实现导航和布局
+- `src/App.tsx` 注册首页、模拟交易页与 404 页面
+- `src/components/Layout.tsx` 提供全局布局与 `<Outlet />`
+- `src/index.tsx` 负责 Provider、错误边界和基于 Vite `base` 的 Router 配置
 
 ---
 
-## 禁止修改的文件
-
+## 组件修改约束
 
 | 文件                  | 原因                                 |
 | --------------------- | ------------------------------------ |
-| `src/index.tsx`       | Provider 层级 + 样式引入，由模板管理 |
 | `src/components/ui/*` | shadcn/ui 内置组件，版本锁定         |
 
 ---
@@ -123,7 +131,7 @@ import configData from "@shared/static/config.json";
 
 ## 路由配置
 
-- 新增页面需在 `src/app.tsx` 的 `<Routes>` 内注册 `<Route>`
+- 新增页面需在 `src/App.tsx` 的 `<Routes>` 内注册 `<Route>`
 - `BrowserRouter` 已在 `index.tsx` 中配置，`app.tsx` 中**禁止**再包裹 Router
 
 ---

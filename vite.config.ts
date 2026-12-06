@@ -5,12 +5,25 @@ import tailwindcss from '@tailwindcss/vite'
 
 const siteMeta = {
   appName: '股真人 - 轻量数据查询工具站',
-  appDescription: '股真人，实时数据查询工具站',
+  appDescription: '股真人，天气实况与模拟市场数据查询工具站',
   appAvatar: 'https://lf3-static.bytednsdoc.com/obj/eden-cn/ylcylz_fsph_ryhs/ljhwZthlaukjlkulzlp/feisuda/feisuda.svg'
 }
 
+function getBasePath(): string {
+  const configured = process.env.CLIENT_BASE_PATH
+    || (process.env.MIAODA_APP_ID ? `/app/${process.env.MIAODA_APP_ID}` : '/')
+  if (/^https?:\/\//.test(configured)) {
+    return configured.endsWith('/') ? configured : `${configured}/`
+  }
+  if (/^[A-Za-z]:[\\/]/.test(configured)) {
+    return process.env.MIAODA_APP_ID ? `/app/${process.env.MIAODA_APP_ID}/` : '/'
+  }
+  const basePath = configured.startsWith('/') ? configured : `/${configured}`
+  return basePath.endsWith('/') ? basePath : `${basePath}/`
+}
+
 export default defineConfig({
-  base: '/',
+  base: getBasePath(),
 
   resolve: {
     alias: {
