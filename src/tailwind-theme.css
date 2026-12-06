@@ -219,6 +219,15 @@
  * need to be distinguished from eachother visually.
  */
 @layer utilities {
+  /* 隐藏滚动条但保留滚动能力（胶囊 Tab 横向滚动用） */
+  .scrollbar-hide {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+
   /* Hide ugly search cancel button in Chrome until we can style it properly */
   input[type="search"]::-webkit-search-cancel-button {
     @apply hidden;

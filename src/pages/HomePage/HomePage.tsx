@@ -221,9 +221,22 @@ export default function HomePage() {
     warpTimerRef.current = window.setTimeout(() => setIsWarping(false), 900);
   }, []);
 
-  useEffect(() => () => {
-    if (warpTimerRef.current) window.clearTimeout(warpTimerRef.current);
+  // 定位超时定时器：卸载或重复点击时清理，避免对已卸载组件 setState
+  const locateTimerRef = useRef<number | null>(null);
+  const clearLocateTimer = useCallback(() => {
+    if (locateTimerRef.current) {
+      window.clearTimeout(locateTimerRef.current);
+      locateTimerRef.current = null;
+    }
   }, []);
+
+  useEffect(
+    () => () => {
+      if (warpTimerRef.current) window.clearTimeout(warpTimerRef.current);
+      if (locateTimerRef.current) window.clearTimeout(locateTimerRef.current);
+    },
+    [],
+  );
 
   const handleSpeedSelect = useCallback((value: number) => {
     setSpeed(value);
@@ -248,14 +261,16 @@ export default function HomePage() {
     setLocationError(null);
     setAlertDismissed(false);
 
-    const timeoutId = window.setTimeout(() => {
+    clearLocateTimer();
+    locateTimerRef.current = window.setTimeout(() => {
+      locateTimerRef.current = null;
       setLocating(false);
       setLocationError('定位超时，请稍后重试或手动选择城市。');
     }, 8000);
 
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        window.clearTimeout(timeoutId);
+        clearLocateTimer();
         try {
           const { latitude, longitude } = position.coords;
           const city = findNearestCity(latitude, longitude);
@@ -272,7 +287,7 @@ export default function HomePage() {
         }
       },
       (error) => {
-        window.clearTimeout(timeoutId);
+        clearLocateTimer();
         let msg = '定位失败，请稍后重试。';
         switch (error.code) {
           case error.PERMISSION_DENIED:
@@ -295,7 +310,7 @@ export default function HomePage() {
         maximumAge: 0,
       }
     );
-  }, []);
+  }, [clearLocateTimer]);
 
   const handleDismissAlert = useCallback(() => {
     setLocationError(null);
@@ -445,34 +460,51 @@ export default function HomePage() {
             aria-label="模块切换"
             className="mx-auto flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-full border border-border/60 bg-card/60 p-1 shadow-[0_1px_2px_rgba(24,39,75,0.04)] backdrop-blur-sm scrollbar-hide"
           >
-            {TABS.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`relative flex items-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1 md:px-4 md:text-sm ${
-                    isActive
-                      ? 'text-primary-foreground'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {isActive && (
-                    <motion.span
-                      layoutId="nav-pill"
-                      className="absolute inset-0 rounded-full bg-primary shadow-sm"
-                      transition={{ type: 'spring', stiffness: 400, damping: 32 }}
-                    />
-                  )}
-                  <span className="relative z-10 flex items-center gap-1 sm:gap-1.5">
-                    <Icon className="size-3.5 sm:size-4" />
-                    {tab.label}
-                  </span>
-                </button>
-              );
-            })}
+            <div role="tablist" aria-label="数据模块" className="flex items-center gap-0.5">
+              {TABS.map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    role="tab"
+                    id={`tab-${tab.id}`}
+                    aria-selected={isActive}
+                    aria-controls={`panel-${tab.id}`}
+                    tabIndex={isActive ? 0 : -1}
+                    onClick={() => setActiveTab(tab.id)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+                      e.preventDefault();
+                      const index = TABS.findIndex((t) => t.id === activeTab);
+                      const next =
+                        e.key === 'ArrowRight'
+                          ? (index + 1) % TABS.length
+                          : (index - 1 + TABS.length) % TABS.length;
+                      setActiveTab(TABS[next].id);
+                      document.getElementById(`tab-${TABS[next].id}`)?.focus();
+                    }}
+                    className={`relative flex items-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1 md:px-4 md:text-sm ${
+                      isActive
+                        ? 'text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="nav-pill"
+                        className="absolute inset-0 rounded-full bg-primary shadow-sm"
+                        transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+                      />
+                    )}
+                    <span className="relative z-10 flex items-center gap-1 sm:gap-1.5">
+                      <Icon className="size-3.5 sm:size-4" />
+                      {tab.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </nav>
 
           <div className="hidden shrink-0 items-center gap-3 md:flex">
@@ -527,6 +559,9 @@ export default function HomePage() {
           >
           <motion.div
             key={activeTab}
+            role="tabpanel"
+            id={`panel-${activeTab}`}
+            aria-labelledby={`tab-${activeTab}`}
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
@@ -620,11 +655,17 @@ export default function HomePage() {
                           <span className="text-[10px] uppercase tracking-[0.22em] text-white/35">
                             speed
                           </span>
-                          <div className="flex flex-wrap items-center justify-end gap-0.5 rounded-lg border border-white/10 bg-white/[0.03] p-0.5">
+                          <div
+                            role="group"
+                            aria-label="倍速选择"
+                            className="flex flex-wrap items-center justify-end gap-0.5 rounded-lg border border-white/10 bg-white/[0.03] p-0.5"
+                          >
                             {SPEED_OPTIONS.filter((s) => s.type === 'normal').map((s) => (
                               <button
                                 key={s.value}
                                 onClick={() => handleSpeedSelect(s.value)}
+                                aria-pressed={speed === s.value}
+                                aria-label={`倍速 ${s.label}`}
                                 className={`h-7 w-9 rounded-md font-mono text-[11px] tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/50 ${
                                   speed === s.value
                                     ? 'bg-white text-slate-950 shadow-sm'
@@ -643,6 +684,8 @@ export default function HomePage() {
                                 <button
                                   key={s.value}
                                   onClick={() => handleSpeedSelect(s.value)}
+                                  aria-pressed={active}
+                                  aria-label={`倍速 ${s.label}`}
                                   className={`flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/50 ${
                                     active
                                       ? isWarp
@@ -701,17 +744,21 @@ export default function HomePage() {
                                   onBlur={() => setActiveNewsId(null)}
                                   onClick={() => setActiveNewsId(n.id)}
                                   aria-label={n.headline}
-                                  className={`absolute top-[10px] size-2.5 -translate-x-1/2 rotate-45 border transition-transform hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60 ${
-                                    active
-                                      ? 'scale-125 border-amber-200 bg-amber-300'
-                                      : n.impact === 'bullish'
-                                        ? 'border-rose-200/70 bg-rose-400/80'
-                                        : n.impact === 'bearish'
-                                          ? 'border-emerald-200/70 bg-emerald-400/80'
-                                          : 'border-white/60 bg-white/60'
-                                  }`}
+                                  className="absolute top-[5px] flex size-5 -translate-x-1/2 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60"
                                   style={{ left: `${pos}%` }}
-                                />
+                                >
+                                  <span
+                                    className={`block size-2.5 rotate-45 border transition-transform hover:scale-125 ${
+                                      active
+                                        ? 'scale-125 border-amber-200 bg-amber-300'
+                                        : n.impact === 'bullish'
+                                          ? 'border-rose-200/70 bg-rose-400/80'
+                                          : n.impact === 'bearish'
+                                            ? 'border-emerald-200/70 bg-emerald-400/80'
+                                            : 'border-white/60 bg-white/60'
+                                    }`}
+                                  />
+                                </button>
                               );
                             })}
                         </div>
@@ -761,6 +808,7 @@ export default function HomePage() {
                                 key={n.id}
                                 onClick={() => handleTimeTravel(n.id)}
                                 disabled={simStarted}
+                                aria-pressed={active}
                                 className={`rounded-md border px-2 py-1 text-[11px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/50 ${
                                   simStarted ? 'cursor-not-allowed opacity-40' : ''
                                 } ${

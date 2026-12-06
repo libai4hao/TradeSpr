@@ -84,6 +84,25 @@ function formatDateTime(date: Date): string {
   return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/** 盈亏统一格式化：0 不带符号，正数带 +，负数保留 - */
+function formatSignedUsd(value: number, decimals = 2): string {
+  const sign = value > 0 ? '+' : value < 0 ? '-' : '';
+  return `${sign}$${Math.abs(value).toFixed(decimals)}`;
+}
+
+/** 盈亏统一配色：涨红跌绿，0 走中性灰 */
+function pnlTone(value: number): string {
+  if (value > 0) return 'text-rose-300';
+  if (value < 0) return 'text-emerald-300';
+  return 'text-muted-foreground';
+}
+
+/** 百分比盈亏：0 不带符号 */
+function formatSignedPct(value: number, decimals = 2): string {
+  const sign = value > 0 ? '+' : value < 0 ? '-' : '';
+  return `${sign}${Math.abs(value).toFixed(decimals)}%`;
+}
+
 function settleAccountAtTime(
   account: IAccount,
   openPositions: IPosition[],
@@ -268,6 +287,8 @@ export default function ForexTradingSection({
   const miniChartData = useMemo(() => {
     return generatePriceSeriesTimeline(selectedPair, 30, simTime, timeline);
   }, [selectedPair, simTime, timeline]);
+  const miniUp =
+    (miniChartData.at(-1)?.value ?? 0) >= (miniChartData[0]?.value ?? 0);
 
   const resetSimulationState = useCallback((startTime: Date, resetTimeline: ITimeline) => {
     const init: Record<string, number> = {};
@@ -819,7 +840,6 @@ export default function ForexTradingSection({
   };
 
   const profitPct = ((account.equity - account.initialBalance) / account.initialBalance) * 100;
-  const isProfit = account.equity >= account.initialBalance;
 
   return (
     <motion.section
@@ -1114,13 +1134,14 @@ export default function ForexTradingSection({
                 <Badge
                   variant="outline"
                   className={`text-[10px] px-1.5 py-0 ${
-                    isProfit
+                    profitPct > 0
                       ? 'bg-rose-500/10 text-rose-300 border-rose-400/30'
-                      : 'bg-emerald-500/10 text-emerald-300 border-emerald-400/30'
+                      : profitPct < 0
+                        ? 'bg-emerald-500/10 text-emerald-300 border-emerald-400/30'
+                        : 'bg-muted/40 text-muted-foreground border-border'
                   }`}
                 >
-                  {isProfit ? '+' : ''}
-                  {profitPct.toFixed(2)}%
+                  {formatSignedPct(profitPct)}
                 </Badge>
               </div>
               <span className="text-xs text-muted-foreground">
@@ -1129,7 +1150,7 @@ export default function ForexTradingSection({
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <AccountStat label="账户净值" value={account.equity} accent large />
+              <AccountStat label="账户净值" value={account.equity} large />
               <AccountStat label="可用余额" value={availableBalance} />
               <AccountStat label="浮动盈亏" value={account.floatingPnL} isPnL />
               <AccountStat label="已实现盈亏" value={account.realizedPnL} isPnL />
@@ -1212,9 +1233,9 @@ export default function ForexTradingSection({
                   </div>
                   <MiniTrendChart
                     data={miniChartData}
-                    color={isProfit ? '#e11d48' : '#059669'}
+                    color={miniUp ? '#e11d48' : '#059669'}
                     height={48}
-                    up={(miniChartData.at(-1)?.value ?? 0) >= (miniChartData[0]?.value ?? 0)}
+                    up={miniUp}
                   />
                 </div>
 
@@ -1546,11 +1567,9 @@ export default function ForexTradingSection({
                   <div className="flex justify-between pt-1.5 border-t border-border/40">
                     <span className="text-muted-foreground">预计浮动盈亏</span>
                     <span
-                      className={`font-semibold tabular-nums ${
-                        account.floatingPnL >= 0 ? 'text-rose-300' : 'text-emerald-300'
-                      }`}
+                      className={`font-semibold tabular-nums ${pnlTone(account.floatingPnL)}`}
                     >
-                      {account.floatingPnL >= 0 ? '+' : ''}${account.floatingPnL.toFixed(2)}
+                      {formatSignedUsd(account.floatingPnL)}
                     </span>
                   </div>
                 </div>
@@ -1691,36 +1710,23 @@ function AccountStat({
   label,
   value,
   isPnL = false,
-  accent = false,
   large = false,
 }: {
   label: string;
   value: number;
   isPnL?: boolean;
-  accent?: boolean;
   large?: boolean;
 }) {
-  const positive = value >= 0;
   return (
     <div>
       <div className="text-[11px] text-muted-foreground mb-0.5">{label}</div>
       <div
-        className={`font-semibold tabular-nums ${
-          large ? 'text-xl' : 'text-base'
-        } ${
-          isPnL
-            ? value > 0
-              ? 'text-rose-300'
-              : value < 0
-                ? 'text-emerald-300'
-                : 'text-muted-foreground'
-            : accent
-              ? 'text-foreground'
-              : 'text-foreground'
+        className={`font-semibold tabular-nums ${large ? 'text-xl' : 'text-base'} ${
+          isPnL ? pnlTone(value) : 'text-foreground'
         }`}
       >
-        {isPnL && positive ? '+' : ''}
-        <AnimatedNumber value={value} decimals={2} prefix="$" />
+        {value < 0 ? '-' : isPnL && value > 0 ? '+' : ''}
+        <AnimatedNumber value={Math.abs(value)} decimals={2} prefix="$" />
       </div>
     </div>
   );
@@ -1733,7 +1739,6 @@ function PositionRow({
   position: IPosition;
   onClose: () => void;
 }) {
-  const isProfit = position.floatingPnL >= 0;
   const decimals = position.pair.pip >= 0.01 ? 2 : 4;
 
   return (
@@ -1792,12 +1797,8 @@ function PositionRow({
         </div>
         <div className="text-right">
           <div className="text-muted-foreground">浮动盈亏</div>
-          <div
-            className={`font-semibold tabular-nums ${
-              isProfit ? 'text-rose-300' : 'text-emerald-300'
-            }`}
-          >
-            {isProfit ? '+' : ''}${position.floatingPnL.toFixed(2)}
+          <div className={`font-semibold tabular-nums ${pnlTone(position.floatingPnL)}`}>
+            {formatSignedUsd(position.floatingPnL)}
           </div>
         </div>
       </div>
@@ -1806,7 +1807,6 @@ function PositionRow({
 }
 
 function HistoryRow({ trade }: { trade: IClosedTrade }) {
-  const isProfit = trade.pnl >= 0;
   const decimals = trade.pair.pip >= 0.01 ? 2 : 4;
 
   return (
@@ -1832,12 +1832,8 @@ function HistoryRow({ trade }: { trade: IClosedTrade }) {
             {trade.amount.toLocaleString()} {trade.pair.base}
           </span>
         </div>
-        <div
-          className={`text-sm font-semibold tabular-nums ${
-            isProfit ? 'text-rose-300' : 'text-emerald-300'
-          }`}
-        >
-          {isProfit ? '+' : ''}${trade.pnl.toFixed(2)}
+        <div className={`text-sm font-semibold tabular-nums ${pnlTone(trade.pnl)}`}>
+          {formatSignedUsd(trade.pnl)}
         </div>
       </div>
       <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
@@ -1869,7 +1865,6 @@ function ReportCard({
   report: ISimulationReport;
   onView: () => void;
 }) {
-  const isProfit = report.totalPnL >= 0;
   return (
     <motion.div
       initial={{ opacity: 0, y: -4 }}
@@ -1878,11 +1873,7 @@ function ReportCard({
     >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Trophy
-            className={`size-4 ${
-              isProfit ? 'text-rose-300' : 'text-emerald-300'
-            }`}
-          />
+          <Trophy className={`size-4 ${pnlTone(report.totalPnL)}`} />
           <div>
             <div className="text-sm font-medium">{report.timeline}</div>
             <div className="text-[11px] text-muted-foreground">
@@ -1893,12 +1884,9 @@ function ReportCard({
         <div className="flex items-center gap-3">
           <div className="text-right">
             <div
-              className={`text-sm font-bold tabular-nums ${
-                isProfit ? 'text-rose-300' : 'text-emerald-300'
-              }`}
+              className={`text-sm font-bold tabular-nums ${pnlTone(report.totalPnL)}`}
             >
-              {isProfit ? '+' : ''}
-              {report.totalReturn.toFixed(2)}%
+              {formatSignedPct(report.totalReturn)}
             </div>
             <div className="text-[10px] text-muted-foreground">
               {report.totalTrades} 笔交易
@@ -1929,7 +1917,8 @@ function calcDuration(startStr: string, endStr: string): string {
 }
 
 function ReportDetail({ report }: { report: ISimulationReport }) {
-  const isProfit = report.totalPnL >= 0;
+  const isProfit = report.totalPnL > 0;
+  const isLoss = report.totalPnL < 0;
   return (
     <div className="space-y-4 mt-2">
       {/* 结果摘要 */}
@@ -1937,22 +1926,21 @@ function ReportDetail({ report }: { report: ISimulationReport }) {
         className={`rounded-xl p-5 text-center ${
           isProfit
             ? 'bg-gradient-to-br from-rose-500/20 to-rose-500/5'
-            : 'bg-gradient-to-br from-emerald-500/20 to-emerald-500/5'
+            : isLoss
+              ? 'bg-gradient-to-br from-emerald-500/20 to-emerald-500/5'
+              : 'bg-gradient-to-br from-muted/40 to-muted/10'
         }`}
       >
         <div className="text-sm text-muted-foreground mb-1">
           {report.reason === 'margin_call' ? '爆仓结束' : '模拟结束'}
         </div>
         <div
-          className={`text-4xl font-bold tabular-nums ${
-            isProfit ? 'text-rose-300' : 'text-emerald-300'
-          }`}
+          className={`text-4xl font-bold tabular-nums ${pnlTone(report.totalPnL)}`}
         >
-          {isProfit ? '+' : ''}
-          {report.totalReturn.toFixed(2)}%
+          {formatSignedPct(report.totalReturn)}
         </div>
         <div className="text-sm mt-1 text-muted-foreground">
-          {isProfit ? '盈利' : '亏损'} ${Math.abs(report.totalPnL).toFixed(2)}
+          {isProfit ? '盈利' : isLoss ? '亏损' : '持平'} ${Math.abs(report.totalPnL).toFixed(2)}
         </div>
       </div>
 
