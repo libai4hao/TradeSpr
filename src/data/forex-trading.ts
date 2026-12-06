@@ -3,7 +3,8 @@
 //   ISimulationReport, ITimeline, ILoan, ITimeNews,
 //   FOREX_PAIRS, TIMELINES, MUSIC_TRACKS,
 //   getInitialAccount, createLoan, calculateFloatingPnL,
-//   getBasePriceForYear, generatePriceSeriesTimeline, getPriceAtTime
+//   calculatePositionNotionalUsd, getBasePriceForYear,
+//   generatePriceSeriesTimeline, getPriceAtTime
 
 export interface IForexPair {
   symbol: string;
@@ -40,10 +41,16 @@ export interface IClosedTrade {
 export interface IAccount {
   initialBalance: number; // 初始资金（美元）
   balance: number; // 余额（已实现盈亏结算后）
-  equity: number; // 净值 = 余额 + 浮动盈亏
+  equity: number; // 净值 = 余额 + 浮动盈亏 - 贷款本金
+  debt: number; // 未归还贷款本金（仅内存状态）
   realizedPnL: number;
   floatingPnL: number;
   currency: string;
+}
+
+export interface IEquityEvent {
+  time: string;
+  amount: number;
 }
 
 export interface ILoan {
@@ -284,22 +291,116 @@ const YEARLY_BASE_PRICES: Record<string, Record<number, number>> = {
   },
 };
 
-function seededRandom(seed: number): () => number {
-  let s = seed;
-  return () => {
-    s = (s * 9301 + 49297) % 233280;
-    return s / 233280;
+const FOUR_HOURS_MS = 4 * 3600 * 1000;
+
+interface IPriceWalkCache {
+  seed: number;
+  minStep: number;
+  maxStep: number;
+  walkByStep: Map<number, number>;
+  cumulativeGapByStep: Map<number, number>;
+}
+
+// 同一货币对和时间线共享游走状态，后续查询只扩展新增的 4 小时步长。
+const PRICE_WALK_CACHE = new Map<string, IPriceWalkCache>();
+
+function hashString(value: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+// 每个步长由固定种子生成独立随机数，允许缓存向前或向后扩展且结果一致。
+function randomAtStep(seed: number, step: number): number {
+  let value = (seed ^ Math.imul(step, 0x9e3779b1)) >>> 0;
+  value = Math.imul(value ^ (value >>> 16), 0x21f0aaad);
+  value = Math.imul(value ^ (value >>> 15), 0x735a2d97);
+  value = (value ^ (value >>> 15)) >>> 0;
+  return value / 4294967296;
+}
+
+function getCrisisGap(seed: number, step: number, timeline: ITimeline): number {
+  if (timeline.regime !== 'crisis') return 1;
+
+  const gapSeed = seed ^ 0x85ebca6b;
+  if (randomAtStep(gapSeed, step) <= 0.995) return 1;
+  return 1 + (randomAtStep(gapSeed ^ 0xc2b2ae35, step) - 0.6) * 0.03;
+}
+
+function getPriceWalkCache(
+  pair: IForexPair,
+  timeline: ITimeline,
+): IPriceWalkCache {
+  const key = `${pair.symbol}:${timeline.id}:${timeline.startYear}:${timeline.volatility}:${timeline.trendBias}:${timeline.regime}`;
+  const cached = PRICE_WALK_CACHE.get(key);
+  if (cached) return cached;
+
+  // 固定以时间线起点为游走锚点，确保结果与首次查询时间无关。
+  const anchorStep = Math.floor(Date.UTC(timeline.startYear, 0, 1) / FOUR_HOURS_MS);
+  const cache: IPriceWalkCache = {
+    seed: hashString(key),
+    minStep: anchorStep,
+    maxStep: anchorStep,
+    walkByStep: new Map([[anchorStep, 0]]),
+    cumulativeGapByStep: new Map([[anchorStep, 1]]),
   };
+  PRICE_WALK_CACHE.set(key, cache);
+  return cache;
+}
+
+function extendPriceWalk(
+  cache: IPriceWalkCache,
+  targetStep: number,
+  timeline: ITimeline,
+): void {
+  if (targetStep >= cache.minStep && targetStep <= cache.maxStep) return;
+
+  const direction = targetStep > cache.maxStep ? 1 : -1;
+  const dailyVolatility = 0.005 * timeline.volatility;
+  let currentStep = direction === 1 ? cache.maxStep : cache.minStep;
+
+  while (direction === 1 ? currentStep < targetStep : currentStep > targetStep) {
+    const nextStep = currentStep + direction;
+    const boundaryStep = direction === 1 ? nextStep : currentStep;
+    const previousWalk = cache.walkByStep.get(currentStep) ?? 0;
+    const delta =
+      (randomAtStep(cache.seed, boundaryStep) - 0.5 + timeline.trendBias * 0.1) *
+      (dailyVolatility / 6);
+
+    cache.walkByStep.set(nextStep, previousWalk + direction * delta);
+    const previousGap = cache.cumulativeGapByStep.get(currentStep) ?? 1;
+    const boundaryGap = getCrisisGap(cache.seed, boundaryStep, timeline);
+    cache.cumulativeGapByStep.set(
+      nextStep,
+      direction === 1 ? previousGap * boundaryGap : previousGap / boundaryGap,
+    );
+    currentStep = nextStep;
+
+    if (direction === 1) {
+      cache.maxStep = nextStep;
+    } else {
+      cache.minStep = nextStep;
+    }
+  }
+}
+
+function getContinuousYear(date: Date): number {
+  const year = date.getUTCFullYear();
+  const yearStart = Date.UTC(year, 0, 1);
+  const nextYearStart = Date.UTC(year + 1, 0, 1);
+  return year + (date.getTime() - yearStart) / (nextYearStart - yearStart);
 }
 
 /**
- * 获取指定年份的基准价，使用线性插值
+ * 获取指定小数年份的基准价，使用线性插值
  */
 export function getBasePriceForYear(pair: IForexPair, year: number): number {
   const yearly = YEARLY_BASE_PRICES[pair.symbol];
-  if (!yearly) return pair.basePrice;
+  if (!yearly || !Number.isFinite(year)) return pair.basePrice;
 
-  // 找到最近的两个年份
   const years = Object.keys(yearly)
     .map(Number)
     .sort((a, b) => a - b);
@@ -319,49 +420,28 @@ export function getBasePriceForYear(pair: IForexPair, year: number): number {
 }
 
 /**
- * 计算指定模拟时间的价格（基于时间线 + 年份基准价 + 随机游走）
+ * 计算指定模拟时间的价格（基于时间线 + 连续年份基准价 + 缓存随机游走）
  */
 export function getPriceAtTime(
   pair: IForexPair,
   simTime: Date,
   timeline: ITimeline,
 ): number {
-  const year = simTime.getFullYear() + simTime.getMonth() / 12 + simTime.getDate() / 365;
-  const basePrice = getBasePriceForYear(pair, simTime.getFullYear());
+  const timestamp = simTime.getTime();
+  if (!Number.isFinite(timestamp)) return pair.basePrice;
 
-  // 用时间作种子，生成随机游走
-  // 每 4 小时一个价格点，保证价格不会跳变太快
-  const timeStep = Math.floor(simTime.getTime() / (4 * 3600 * 1000));
-  const seedBase =
-    pair.symbol.charCodeAt(0) * 1000 +
-    pair.symbol.charCodeAt(3) * 10 +
-    timeStep +
-    timeline.id.charCodeAt(0) * 100;
+  const step = Math.floor(timestamp / FOUR_HOURS_MS);
+  const cache = getPriceWalkCache(pair, timeline);
+  extendPriceWalk(cache, step, timeline);
+  extendPriceWalk(cache, step + 1, timeline);
 
-  const rand = seededRandom(seedBase);
-
-  // 基于波动率系数和趋势偏向生成偏移
-  // 每日波动幅度（百分比）
-  const dailyVolatility = 0.005 * timeline.volatility;
-  // 距离时间线起点的天数
-  const daysFromStart = (simTime.getTime() - new Date(timeline.startYear, 0, 1).getTime()) / 86400000;
-
-  // 累积游走：使用多个随机步的累积（近似，但用确定性公式）
-  const steps = Math.min(Math.floor(Math.abs(daysFromStart) / 2), 500);
-  let walk = 0;
-  for (let i = 0; i < steps; i++) {
-    walk += (rand() - 0.5 + timeline.trendBias * 0.1) * dailyVolatility;
-  }
-
-  // 加上短期波动
-  const shortTerm = (rand() - 0.5) * dailyVolatility * 3;
-
-  let price = basePrice * (1 + walk + shortTerm);
-
-  // 危机模式下偶尔有跳空
-  if (timeline.regime === 'crisis' && rand() > 0.9) {
-    price *= 1 + (rand() - 0.6) * 0.03;
-  }
+  const fraction = (timestamp - step * FOUR_HOURS_MS) / FOUR_HOURS_MS;
+  const lowerWalk = cache.walkByStep.get(step) ?? 0;
+  const upperWalk = cache.walkByStep.get(step + 1) ?? lowerWalk;
+  const walk = lowerWalk + (upperWalk - lowerWalk) * fraction;
+  const crisisGap = cache.cumulativeGapByStep.get(step) ?? 1;
+  const basePrice = getBasePriceForYear(pair, getContinuousYear(simTime));
+  const price = basePrice * (1 + walk) * crisisGap;
 
   const decimals = pair.pip >= 0.01 ? 2 : 4;
   return +price.toFixed(decimals);
@@ -395,6 +475,7 @@ export function getInitialAccount(initialBalance = 10000): IAccount {
     initialBalance,
     balance: initialBalance,
     equity: initialBalance,
+    debt: 0,
     realizedPnL: 0,
     floatingPnL: 0,
     currency: 'USD',
@@ -432,9 +513,31 @@ export function calculateFloatingPnL(
   }
   if (pair.base === 'USD') {
     const pnlQuote = (currentPrice - openPrice) * amount * sign;
-    return -pnlQuote / currentPrice;
+    return pnlQuote / currentPrice;
   }
-  return (currentPrice - openPrice) * amount * sign;
+  throw new Error(`暂不支持 ${pair.symbol}：无法将报价币盈亏折算为美元`);
+}
+
+/**
+ * 计算开仓名义价值（美元），用于资金预留和全仓金额换算
+ */
+export function calculatePositionNotionalUsd(
+  amount: number,
+  price: number,
+  pair: IForexPair,
+): number {
+  if (pair.quote === 'USD') return amount * price;
+  if (pair.base === 'USD') return amount;
+  throw new Error(`暂不支持 ${pair.symbol}：仅支持 USD 计价或美元基货币对`);
+}
+
+function getTimestamp(time: string): number {
+  const timestamp = Date.parse(time.replace(/\//g, '-'));
+  return Number.isFinite(timestamp) ? timestamp : 0;
+}
+
+function getCloseTimestamp(trade: IClosedTrade): number {
+  return getTimestamp(trade.closeTime);
 }
 
 /**
@@ -449,6 +552,7 @@ export function generateReport(
   simEnd: Date,
   timeline: ITimeline,
   reason: 'manual' | 'margin_call',
+  equityEvents: readonly IEquityEvent[] = [],
 ): ISimulationReport {
   const totalTrades = closedTrades.length;
   const winningTrades = closedTrades.filter((t) => t.pnl > 0).length;
@@ -457,12 +561,30 @@ export function generateReport(
   const totalPnL = account.equity - account.initialBalance;
   const totalReturn = (totalPnL / account.initialBalance) * 100;
 
-  // 简单最大回撤估算（基于账户净值波动）
+  const equityChangesByTime = new Map<number, number>();
+  for (const trade of closedTrades) {
+    const timestamp = getCloseTimestamp(trade);
+    equityChangesByTime.set(
+      timestamp,
+      (equityChangesByTime.get(timestamp) ?? 0) + trade.pnl,
+    );
+  }
+  for (const event of equityEvents) {
+    const timestamp = getTimestamp(event.time);
+    equityChangesByTime.set(
+      timestamp,
+      (equityChangesByTime.get(timestamp) ?? 0) + event.amount,
+    );
+  }
+
   let peak = account.initialBalance;
   let maxDrawdown = 0;
   let runningEquity = account.initialBalance;
-  for (const trade of closedTrades) {
-    runningEquity += trade.pnl;
+  const equityChanges = [...equityChangesByTime.entries()].sort(
+    ([first], [second]) => first - second,
+  );
+  for (const [, amount] of equityChanges) {
+    runningEquity += amount;
     if (runningEquity > peak) peak = runningEquity;
     const dd = ((peak - runningEquity) / peak) * 100;
     if (dd > maxDrawdown) maxDrawdown = dd;

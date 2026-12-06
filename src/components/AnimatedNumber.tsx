@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect } from 'react';
 import { useSpring, useTransform, motion } from 'framer-motion';
 
 interface AnimatedNumberProps {
@@ -10,10 +10,6 @@ interface AnimatedNumberProps {
   suffix?: string;
 }
 
-/**
- * 数字滚动动效组件
- * value 变化时，数字从旧值平滑滚动到新值
- */
 export default function AnimatedNumber({
   value,
   decimals = 0,
@@ -28,37 +24,19 @@ export default function AnimatedNumber({
     duration,
   });
 
-  const display = useTransform(spring, (v) => {
-    return v.toLocaleString('zh-CN', {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    });
-  });
-
-  const [displayValue, setDisplayValue] = useState(
-    value.toLocaleString('zh-CN', {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    }),
-  );
-
-  const latestValue = useRef(value);
+  const display = useTransform(spring, (current) => current.toLocaleString('zh-CN', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }));
 
   useEffect(() => {
-    if (value === latestValue.current) return;
-    latestValue.current = value;
     spring.set(value);
-
-    const unsubscribe = display.on('change', (v) => {
-      setDisplayValue(v);
-    });
-    return () => unsubscribe();
-  }, [value, spring, display, decimals]);
+  }, [spring, value]);
 
   return (
     <span className={`tabular-nums ${className ?? ''}`}>
       {prefix}
-      <motion.span>{displayValue}</motion.span>
+      <motion.span>{display}</motion.span>
       {suffix}
     </span>
   );

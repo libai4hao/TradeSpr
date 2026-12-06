@@ -78,6 +78,7 @@ export function generateMockGoldHistory(
   index: number,
   days: number,
   refreshKey: number = 0,
+  currentPrice?: number,
 ): IGoldHistoryPoint[] {
   const basePrice = GOLD_BASE[index]?.basePrice ?? 2345.68;
   const seed = index * 100 + refreshKey * 13;
@@ -97,6 +98,13 @@ export function generateMockGoldHistory(
       date: formatDate(d),
       price: +price.toFixed(decimals),
     });
+  }
+
+  if (currentPrice !== undefined && Number.isFinite(currentPrice) && price !== 0) {
+    const scale = currentPrice / price;
+    for (const point of points) {
+      point.price = +(point.price * scale).toFixed(2);
+    }
   }
 
   return points;

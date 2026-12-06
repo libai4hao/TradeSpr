@@ -17,8 +17,8 @@ export interface IWeather {
   windSpeed: number;
   windDirection: string;
   feelsLike: number;
-  aqi: number;
-  aqiLevel: string;
+  aqi: number | null;
+  aqiLevel: string | null;
   updateTime: string;
 }
 
@@ -28,7 +28,7 @@ export interface IWeatherForecast {
   condition: IWeather['condition'];
   high: number;
   low: number;
-  precipProbability: number;
+  precipProbability: number | null;
 }
 
 interface IMockWeatherData {

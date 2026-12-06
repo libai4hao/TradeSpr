@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
-import ReactECharts from 'echarts-for-react';
+import { lazy, Suspense, useMemo } from 'react';
 import type { EChartsOption } from 'echarts';
+
+const ReactECharts = lazy(() => import('echarts-for-react'));
 
 interface MiniTrendChartProps {
   data: Array<{ date: string; value: number }>;
@@ -22,8 +23,8 @@ export default function MiniTrendChart({
   const option = useMemo<EChartsOption>(() => {
     const values = data.map((d) => d.value);
     const dates = data.map((d) => d.date);
-    const min = Math.min(...values);
-    const max = Math.max(...values);
+    const min = values.length > 0 ? Math.min(...values) : 0;
+    const max = values.length > 0 ? Math.max(...values) : 1;
     const pad = (max - min) * 0.2;
 
     return {
@@ -86,12 +87,20 @@ export default function MiniTrendChart({
   }, [data, color]);
 
   return (
-    <div style={{ height }} className="w-full -mx-1">
-      <ReactECharts
-        option={option}
-        style={{ height: '100%', width: '100%' }}
-        opts={{ renderer: 'svg' }}
-      />
+    <div
+      style={{ height }}
+      className="w-full -mx-1"
+      role="img"
+      aria-label={up ? '上涨走势图' : '下跌走势图'}
+      data-trend={up ? 'up' : 'down'}
+    >
+      <Suspense fallback={<div className="h-full w-full animate-pulse rounded bg-muted/30" aria-hidden="true" />}>
+        <ReactECharts
+          option={option}
+          style={{ height: '100%', width: '100%' }}
+          opts={{ renderer: 'svg' }}
+        />
+      </Suspense>
     </div>
   );
 }

@@ -67,6 +67,7 @@ function seededRandom(seed: number): () => number {
 }
 
 function getBaseRate(base: string, target: string): number {
+  if (base === target) return 1;
   const key = `${base}-${target}`;
   if (BASE_RATES[key]) return BASE_RATES[key];
   // 反向
@@ -89,7 +90,7 @@ export function generateMockExchangeRate(
   const rand = seededRandom(seed);
 
   // ±0.8% 波动
-  const fluctuation = (rand() - 0.5) * 0.016;
+  const fluctuation = baseCurrency === targetCurrency ? 0 : (rand() - 0.5) * 0.016;
   const rate = baseRate * (1 + fluctuation);
   const change = rate - baseRate;
   const changePercent = (change / baseRate) * 100;
@@ -116,6 +117,7 @@ export function generateMockRateHistory(
   targetCurrency: string,
   days: number,
   refreshKey: number = 0,
+  currentRate?: number,
 ): IRateHistoryPoint[] {
   const baseRate = getBaseRate(baseCurrency, targetCurrency);
   const seed =
@@ -136,6 +138,13 @@ export function generateMockRateHistory(
       date: formatDate(d),
       rate: +rate.toFixed(4),
     });
+  }
+
+  if (currentRate !== undefined && Number.isFinite(currentRate) && rate !== 0) {
+    const scale = currentRate / rate;
+    for (const point of points) {
+      point.rate = +(point.rate * scale).toFixed(4);
+    }
   }
 
   return points;
