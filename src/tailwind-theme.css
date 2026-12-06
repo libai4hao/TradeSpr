@@ -48,12 +48,12 @@
   --sidebar-border: hsl(220 14% 89%);
   --sidebar-ring: hsl(221 83% 53%);
 
-  /* Computed borders using hsl relative color syntax */
-  --primary-border: hsl(from hsl(221 83% 53%) h s calc(l + var(--opaque-button-border-intensity)));
-  --secondary-border: hsl(from hsl(220 14% 96%) h s calc(l + var(--opaque-button-border-intensity)));
-  --destructive-border: hsl(from hsl(2 84% 62%) h s calc(l + var(--opaque-button-border-intensity)));
-  --accent-border: hsl(from hsl(220 14% 96%) h s calc(l + var(--opaque-button-border-intensity)));
-  --muted-border: hsl(from hsl(220 14% 96%) h s calc(l + var(--opaque-button-border-intensity)));
+  /* Computed borders using hsl relative color syntax（跟随当前作用域的语义色，舱内自动切到暗色值） */
+  --primary-border: hsl(from var(--primary) h s calc(l + var(--opaque-button-border-intensity)));
+  --secondary-border: hsl(from var(--secondary) h s calc(l + var(--opaque-button-border-intensity)));
+  --destructive-border: hsl(from var(--destructive) h s calc(l + var(--opaque-button-border-intensity)));
+  --accent-border: hsl(from var(--accent) h s calc(l + var(--opaque-button-border-intensity)));
+  --muted-border: hsl(from var(--muted) h s calc(l + var(--opaque-button-border-intensity)));
   --font-sans:
     'LarkHackSafariFont', 'LarkEmojiFont', 'LarkChineseQuote', '-apple-system',
     'BlinkMacSystemFont', 'Helvetica Neue', 'Tahoma', 'PingFang SC',
@@ -178,6 +178,13 @@
   --border: hsl(217 30% 18%);
   --input: hsl(217 30% 20%);
   --ring: hsl(187 85% 53%);
+
+  /* 派生描边需在作用域内重新声明，custom property 的 var() 已在 :root 解析过 */
+  --primary-border: hsl(from var(--primary) h s calc(l + var(--opaque-button-border-intensity)));
+  --secondary-border: hsl(from var(--secondary) h s calc(l + var(--opaque-button-border-intensity)));
+  --destructive-border: hsl(from var(--destructive) h s calc(l + var(--opaque-button-border-intensity)));
+  --accent-border: hsl(from var(--accent) h s calc(l + var(--opaque-button-border-intensity)));
+  --muted-border: hsl(from var(--muted) h s calc(l + var(--opaque-button-border-intensity)));
 
   color: var(--foreground);
   background-color: hsl(222 47% 4%);

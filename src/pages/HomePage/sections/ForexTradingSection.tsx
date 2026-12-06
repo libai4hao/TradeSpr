@@ -157,6 +157,8 @@ interface ForexTradingSectionProps {
   timelineId: string;
   timelineStartMs: number;
   timelineEndMs: number;
+  /** 新闻 dayOffset 的计数起点（current 传进度窗口起点，虚拟时间线传时间线起点） */
+  newsAnchorMs?: number;
   simStarted: boolean; // 模拟是否已开始（用户点击开始后为 true）
   initialBalance: number;
   onTimelineChange: (id: string) => void;
@@ -183,6 +185,7 @@ export default function ForexTradingSection({
   timelineId,
   timelineStartMs,
   timelineEndMs,
+  newsAnchorMs,
   simStarted,
   initialBalance,
   onTimelineChange,
@@ -326,12 +329,13 @@ export default function ForexTradingSection({
     return { totalPrincipal, totalRepay, count: loans.length };
   }, [loans]);
 
-  // 新闻触发：根据当前模拟时间检测新的新闻（dayOffset 相对于时间线起点）
+  // 新闻触发：根据当前模拟时间检测新的新闻（dayOffset 相对于本次模拟起点）
   useEffect(() => {
     if (!simStarted || !isRunning) return;
     if (!timeline.news || timeline.news.length === 0) return;
 
-    const dayOffset = (simTime.getTime() - timelineStartMs) / 86400000;
+    const anchorMs = newsAnchorMs ?? timelineStartMs;
+    const dayOffset = (simTime.getTime() - anchorMs) / 86400000;
 
     const newOnes = timeline.news.filter(
       (n) => n.dayOffset <= dayOffset && !shownNewsRef.current.has(n.id),
@@ -341,7 +345,7 @@ export default function ForexTradingSection({
       newOnes.forEach((n) => shownNewsRef.current.add(n.id));
       setDisplayedNews((prev) => [...newOnes, ...prev].slice(0, 5));
     }
-  }, [simTime, timeline, timelineStartMs, simStarted, isRunning]);
+  }, [simTime, timeline, timelineStartMs, newsAnchorMs, simStarted, isRunning]);
 
   // 价格随模拟时间推进而波动
   useEffect(() => {
@@ -945,7 +949,16 @@ export default function ForexTradingSection({
                     <Input
                       type="number"
                       value={initialBalance}
-                      onChange={(e) => onInitialBalanceChange(parseFloat(e.target.value) || 1000)}
+                      onChange={(e) => {
+                        const v = parseFloat(e.target.value);
+                        if (Number.isFinite(v)) onInitialBalanceChange(v);
+                      }}
+                      onBlur={() => {
+                        // 最低 $100：手输越界在失焦时纠正（不打断输入过程）
+                        if (!Number.isFinite(initialBalance) || initialBalance < 100) {
+                          onInitialBalanceChange(100);
+                        }
+                      }}
                       className="h-7 w-28 text-xs font-semibold tabular-nums border-0 p-0 focus-visible:ring-0 text-right"
                       min={100}
                       step={1000}

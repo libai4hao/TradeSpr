@@ -9,7 +9,7 @@ describe('exchange mock data', () => {
     expect(rate.rate).toBe(1);
     expect(rate.change).toBe(0);
     expect(rate.changePercent).toBe(0);
-    expect(rate.trend).toBe('up');
+    expect(rate.trend).toBe('flat');
   });
 
   it('anchors the latest history point to the current quote', () => {

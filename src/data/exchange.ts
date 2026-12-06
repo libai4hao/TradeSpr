@@ -8,7 +8,7 @@ export interface IExchangeRate {
   rate: number;
   change: number;
   changePercent: number;
-  trend: 'up' | 'down';
+  trend: 'up' | 'down' | 'flat';
   updatedAt: string;
 }
 
@@ -94,7 +94,7 @@ export function generateMockExchangeRate(
   const rate = baseRate * (1 + fluctuation);
   const change = rate - baseRate;
   const changePercent = (change / baseRate) * 100;
-  const trend = change >= 0 ? 'up' : 'down';
+  const trend: 'up' | 'down' | 'flat' = change > 0 ? 'up' : change < 0 ? 'down' : 'flat';
 
   const baseName = CURRENCY_NAMES[baseCurrency] ?? baseCurrency;
   const targetName = CURRENCY_NAMES[targetCurrency] ?? targetCurrency;

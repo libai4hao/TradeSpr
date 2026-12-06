@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   TrendingUp,
   TrendingDown,
+  Minus,
   RefreshCw,
   ArrowRightLeft,
   Calculator,
@@ -102,7 +103,8 @@ export default function ExchangeSection() {
   const reverseAmount = numAmount * reverseRate;
 
   const isUp = customRate.trend === 'up';
-  const trendColor = isUp ? '#e11d48' : '#059669'; // 涨红跌绿
+  const isDown = customRate.trend === 'down';
+  const trendColor = isUp ? '#e11d48' : isDown ? '#059669' : '#94a3b8'; // 涨红跌绿，持平中性
 
   return (
     <motion.section
@@ -205,10 +207,18 @@ export default function ExchangeSection() {
                       className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${
                         isUp
                           ? 'bg-rose-500/15 text-rose-600'
-                          : 'bg-emerald-500/15 text-emerald-600'
+                          : isDown
+                            ? 'bg-emerald-500/15 text-emerald-600'
+                            : 'bg-muted text-muted-foreground'
                       }`}
                     >
-                      {isUp ? <TrendingUp className="size-3" /> : <TrendingDown className="size-3" />}
+                      {isUp ? (
+                        <TrendingUp className="size-3" />
+                      ) : isDown ? (
+                        <TrendingDown className="size-3" />
+                      ) : (
+                        <Minus className="size-3" />
+                      )}
                       {isUp ? '+' : ''}
                       {customRate.changePercent.toFixed(2)}%
                     </span>
@@ -225,7 +235,7 @@ export default function ExchangeSection() {
                     </span>
                   </div>
                   <div className="mt-1 text-xs text-muted-foreground">
-                    涨跌额: {isUp ? '+' : ''}
+                    涨跌额: {customRate.change > 0 ? '+' : ''}
                     {customRate.change.toFixed(4)}
                   </div>
 
@@ -256,7 +266,7 @@ export default function ExchangeSection() {
                         </button>
                       </div>
                     </div>
-                    <MiniTrendChart data={historyData} color={trendColor} height={64} up={isUp} />
+                    <MiniTrendChart data={historyData} color={trendColor} height={64} up={!isDown} />
                   </div>
                 </div>
 
@@ -320,6 +330,7 @@ export default function ExchangeSection() {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                     {popularRates.map((rate, i) => {
                       const up = rate.trend === 'up';
+                      const flat = rate.trend === 'flat';
                       return (
                         <motion.button
                           key={rate.id}
@@ -346,11 +357,17 @@ export default function ExchangeSection() {
                             </div>
                             <div
                               className={`text-xs tabular-nums flex items-center justify-end gap-0.5 ${
-                                up ? 'text-rose-500' : 'text-emerald-600'
+                                up
+                                  ? 'text-rose-500'
+                                  : flat
+                                    ? 'text-muted-foreground'
+                                    : 'text-emerald-600'
                               }`}
                             >
                               {up ? (
                                 <TrendingUp className="size-3" />
+                              ) : flat ? (
+                                <Minus className="size-3" />
                               ) : (
                                 <TrendingDown className="size-3" />
                               )}

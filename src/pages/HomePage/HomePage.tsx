@@ -482,6 +482,9 @@ export default function HomePage() {
                           ? (index + 1) % TABS.length
                           : (index - 1 + TABS.length) % TABS.length;
                       setActiveTab(TABS[next].id);
+                      document
+                        .getElementById(`tab-${TABS[next].id}`)
+                        ?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
                       document.getElementById(`tab-${TABS[next].id}`)?.focus();
                     }}
                     className={`relative flex items-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1 md:px-4 md:text-sm ${
@@ -731,7 +734,10 @@ export default function HomePage() {
                             currentTimeline.news.map((n) => {
                               const pos = Math.min(
                                 100,
-                                Math.max(0, (n.dayOffset / currentTimeline.durationDays) * 100),
+                                Math.max(
+                                  0,
+                                  (n.dayOffset / Math.max(1, currentTimeline.durationDays)) * 100,
+                                ),
                               );
                               const active = activeNewsId === n.id;
                               return (
@@ -878,6 +884,8 @@ export default function HomePage() {
                   timelineId={timelineId}
                   timelineStartMs={timelineStartMs}
                   timelineEndMs={timelineEndMs}
+                  // 新闻「第 N 天」以本次模拟起点为基准：current 用进度窗口起点，虚拟时间线用时间线起点
+                  newsAnchorMs={timelineId === 'current' ? progressStartMs : timelineStartMs}
                   simStarted={simStarted}
                   initialBalance={initialBalance}
                   onTimelineChange={handleTimelineChange}

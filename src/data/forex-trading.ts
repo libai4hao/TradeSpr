@@ -99,7 +99,7 @@ export interface ITimeline {
   volatility: number; // 波动率系数
   trendBias: number; // 趋势偏向 -1 ~ 1，正偏多，正偏空
   regime: 'ranging' | 'trending' | 'volatile' | 'crisis';
-  durationDays: number; // 时间线总时长（天），模拟推进到此时自动结束
+  durationDays: number; // 时间线总时长（天）；current 为 0（时长由真实时钟决定），其余推进到此时自动结束
   musicId: string; // 对应主题音乐
   musicMoodText: string; // 进入时的氛围提示文案
   news: ITimeNews[]; // 该时间线的关键节点新闻
@@ -130,7 +130,7 @@ export const TIMELINES: ITimeline[] = [
     volatility: 1,
     trendBias: 0,
     regime: 'ranging',
-    durationDays: 720, // 约 2 年模拟时长
+    durationDays: 0, // 当前时间线不设固定时长：终点 = 点击「开始模拟」的真实时刻
     musicId: 'ambient',
     musicMoodText: '进入当前时间线 · 此时一段宁静的氛围音乐缓缓响起',
     news: [

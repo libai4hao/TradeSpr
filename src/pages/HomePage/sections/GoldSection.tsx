@@ -21,9 +21,10 @@ import {
 } from '@/data/gold';
 
 function GoldCard({ price, index, historyData }: { price: IGoldPrice; index: number; historyData: Array<{ date: string; value: number }> }) {
-  const isUp = price.change >= 0;
-  const TrendIcon = isUp ? TrendingUp : TrendingDown;
-  const trendColor = isUp ? '#e11d48' : '#059669'; // 涨红跌绿
+  const isUp = price.change > 0;
+  const isDown = price.change < 0;
+  const TrendIcon = isUp ? TrendingUp : isDown ? TrendingDown : Minus;
+  const trendColor = isUp ? '#e11d48' : isDown ? '#059669' : '#94a3b8'; // 涨红跌绿，持平中性
 
   return (
     <motion.div
@@ -48,7 +49,9 @@ function GoldCard({ price, index, historyData }: { price: IGoldPrice; index: num
           className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${
             isUp
               ? 'bg-rose-500/10 text-rose-600'
-              : 'bg-emerald-500/10 text-emerald-600'
+              : isDown
+                ? 'bg-emerald-500/10 text-emerald-600'
+                : 'bg-muted text-muted-foreground'
           }`}
         >
           <TrendIcon className="size-3" />
@@ -67,22 +70,28 @@ function GoldCard({ price, index, historyData }: { price: IGoldPrice; index: num
         </div>
         <div
           className={`text-sm mt-1 tabular-nums ${
-            isUp ? 'text-rose-600' : 'text-emerald-600'
+            isUp
+              ? 'text-rose-600'
+              : isDown
+                ? 'text-emerald-600'
+                : 'text-muted-foreground'
           }`}
         >
           {isUp ? (
             <ArrowUp className="size-3 inline mr-0.5" />
-          ) : (
+          ) : isDown ? (
             <ArrowDown className="size-3 inline mr-0.5" />
+          ) : (
+            <Minus className="size-3 inline mr-0.5" />
           )}
-          {isUp ? '+' : ''}
+          {price.change > 0 ? '+' : ''}
           {price.change.toFixed(2)}
         </div>
       </div>
 
       {/* 迷你走势图 */}
       <div className="-mx-2 mb-3">
-        <MiniTrendChart data={historyData} color={trendColor} height={50} up={isUp} />
+        <MiniTrendChart data={historyData} color={trendColor} height={50} up={!isDown} />
       </div>
 
       <div className="grid grid-cols-3 gap-2 pt-3 border-t border-border/30">
