@@ -7,19 +7,19 @@ bun install
 # 2. 启动开发服务器
 bun run dev
 
-# 普通构建（走 scripts/build.sh）
+# 普通构建（走 scripts/build.sh，需要 bash：Git Bash / WSL / macOS / Linux）
 bun run build
+
+# 独立部署版本（纯 Node，Windows 可直接跑）
+bun run build:standalone
 
 # 飞书/多维表格 APAAS 环境
 bun run build:lark
 
-# 独立部署版本
-bun run build:standalone
-
 # 单元测试（vitest）
 bun run test
 
-# 完整门禁
+# 完整门禁（Windows 无 bash 时跳过 build）
 bun run lint && bun run test && bun run build
 ```
 
@@ -83,7 +83,7 @@ src/
 public/                  # 静态资源（favicon、图片等，Vite 原样拷贝）
 ```
 
-> 说明：`src/pages/ExamplePage` 为脚手架残留，未注册路由；`vite.config.ts` 中 `@shared` 别名指向的 `shared/` 目录并不存在，新增静态资源请放 `public/`，模拟数据放 `src/data/`。
+> 说明：`vite.config.ts` 只保留 `@` 别名；原脚手架的 `pages/ExamplePage` 与 `@shared` 别名（指向不存在的 `shared/`）已于 2026-12-07 清理。静态资源放 `public/`，模拟数据放 `src/data/`。
 
 ---
 
@@ -126,7 +126,7 @@ import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 ```
 
-> `@shared` 别名在 `vite.config.ts` / `tsconfig.app.json` 中仍保留，但仓库没有 `shared/` 目录，暂勿使用。
+> `@shared` 别名已随脚手架清理移除，只用 `@/`。
 
 ---
 

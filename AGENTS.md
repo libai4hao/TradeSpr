@@ -124,7 +124,7 @@
 | accentForeground | `--accent-foreground` | `text-accent-foreground` | hsl(24 70% 35%) | accent 上的文字与图标 |
 | border | `--border` | `border-border` | hsl(30 15% 88%) | 卡片、输入框、分隔线 |
 
-**语义色提示**: 浅色基底定义在 `src/tailwind-theme.css` 的 `:root`：成功 `--success: hsl(130 54% 42%)`、警告 `--warning: hsl(26 90% 49%)`、危险 `--destructive: hsl(0 84% 60%)`、信息 `--info: hsl(221 83% 53%)`；只提供主色 + `-foreground`，**没有** `-bg / -border` 派生变量，需要浅底时用 `bg-success/10` + `border-success/30` 这类透明度组合，不要编造 token。FX 控制舱（`.fx-cockpit` / `.fx-surface`）内这四个语义色整体改写过一次（青主色暗底专用值：`--success 152 62% 46%`、`--warning 38 92% 58%`、`--destructive 0 72% 60%`、`--primary 187 85% 53%`），写样式时按作用域取值。
+**语义色提示**: 浅色基底定义在 `src/tailwind-theme.css` 的 `:root`：成功 `--success: hsl(130 54% 42%)`、警告 `--warning: hsl(26 90% 49%)`、危险 `--destructive: hsl(0 84% 60%)`、信息 `--info: hsl(221 83% 53%)`；只提供主色 + `-foreground`，**没有** `-bg / -border` 派生变量，需要浅底时用 `bg-success/10` + `border-success/30` 这类透明度组合，不要编造 token。`--primary-border` 等派生描边由 `hsl(from var(--语义色) …)` 计算，并在 `.fx-cockpit` / `.fx-surface` 内**重新声明一次**（custom property 的 `var()` 在 `:root` 就已解析，不重声明会沿用浅色值）。FX 控制舱内四个语义色整体改写过（`--success 152 62% 46%`、`--warning 38 92% 58%`、`--destructive 0 72% 60%`、`--primary 187 85% 53%`），写样式时按作用域取值。
 
 **涨跌色（全站契约，优先级高于模块习惯）**: **涨 = 红、跌 = 绿**，三处必须同源——汇率模块、黄金模块、FX 市场快讯影响标识。历史上汇率曾用「涨绿跌红」，已统一为涨红跌绿；不得在任一模块单独反转。
 
