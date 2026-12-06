@@ -167,18 +167,31 @@ export default function HomePage() {
     () => TIMELINES.find((t) => t.id === timelineId) ?? TIMELINES[0],
     [timelineId],
   );
-  const { timelineStartMs, timelineEndMs } = useMemo(() => {
+  const { timelineStartMs, timelineEndMs, progressStartMs } = useMemo(() => {
     const start = new Date(currentTimeline.startYear, 0, 1).getTime();
     if (timelineId === 'current') {
-      return { timelineStartMs: start, timelineEndMs: currentTimeMs };
+      // 当前时间线：终点=开始模拟时的真实时间，进度按「起点 → 终点」窗口计算，
+      // 否则用 2024-01-01 做基准会让进度一开跑就是 99%。
+      const end = currentTimeMs;
+      const startMs = simStartTime ? simStartTime.getTime() : end - 7 * 86400000;
+      return {
+        timelineStartMs: start,
+        timelineEndMs: end,
+        progressStartMs: Math.min(startMs, end),
+      };
     }
-    return { timelineStartMs: start, timelineEndMs: start + currentTimeline.durationDays * 86400000 };
-  }, [currentTimeline, timelineId, currentTimeMs]);
+    return {
+      timelineStartMs: start,
+      timelineEndMs: start + currentTimeline.durationDays * 86400000,
+      progressStartMs: start,
+    };
+  }, [currentTimeline, timelineId, currentTimeMs, simStartTime]);
+
   const timelineProgress = useMemo(() => {
-    const total = timelineEndMs - timelineStartMs;
+    const total = timelineEndMs - progressStartMs;
     if (total <= 0) return 0;
-    return Math.min(100, Math.max(0, ((simTime.getTime() - timelineStartMs) / total) * 100));
-  }, [simTime, timelineStartMs, timelineEndMs]);
+    return Math.min(100, Math.max(0, ((simTime.getTime() - progressStartMs) / total) * 100));
+  }, [simTime, progressStartMs, timelineEndMs]);
 
   // 告警只使用天气区块实际上报的数据，且城市必须匹配。
   const currentWeather = weatherData?.weather.city === activeCity ? weatherData.weather : null;
@@ -304,12 +317,10 @@ export default function HomePage() {
     if (!node) return;
     setTimeMachineId(nodeId);
     setSimStartTime(null);
-    // 当前时间线节点（现在/近期/中期/1年内）= current 时间线
-    const currentTlIds = new Set(['now', '1h', '6h', '1d', '7d', '15d', '1m', '2m', '3m', '6m', '1y']);
+    // 当前时间线节点（现在/近期/中期/1年内/5 年、10 年前）= current 时间线
+    const currentTlIds = new Set(['now', '1h', '6h', '1d', '7d', '15d', '1m', '2m', '3m', '6m', '1y', 'y5y', 'y10y']);
     // 历史深处节点 → 对应虚拟时间线
     const tlMap: Record<string, string> = {
-      y5y: 'fx-warrior',
-      y10y: 'fx-warrior',
       y2006: 'fx-warrior',
       y2010: 'trend-hunter',
       y2012: 'trend-hunter',
@@ -369,7 +380,7 @@ export default function HomePage() {
       : startMs + timeline.durationDays * 86400000;
     if (newTimelineId === 'current') setCurrentTimeMs(nowMs);
     setTimelineId(newTimelineId);
-    setTimeMachineId('7d');
+    setTimeMachineId(newTimelineId === 'current' ? '7d' : '');
     setSimStartTime(null);
     setSimTime(new Date(endMs - 7 * 86400000));
     setIsRunning(false);
@@ -694,9 +705,9 @@ export default function HomePage() {
                                     active
                                       ? 'scale-125 border-amber-200 bg-amber-300'
                                       : n.impact === 'bullish'
-                                        ? 'border-emerald-200/70 bg-emerald-400/80'
+                                        ? 'border-rose-200/70 bg-rose-400/80'
                                         : n.impact === 'bearish'
-                                          ? 'border-rose-200/70 bg-rose-400/80'
+                                          ? 'border-emerald-200/70 bg-emerald-400/80'
                                           : 'border-white/60 bg-white/60'
                                   }`}
                                   style={{ left: `${pos}%` }}
@@ -705,7 +716,15 @@ export default function HomePage() {
                             })}
                         </div>
                         <div className="flex items-center justify-between font-mono text-[10px] tabular-nums text-white/30">
-                          <span>{formatSimDate(new Date(timelineStartMs))}</span>
+                          <span>
+                            {formatSimDate(
+                              timelineId === 'current'
+                                ? new Date(
+                                    simStartTime ? simStartTime.getTime() : simTime.getTime(),
+                                  )
+                                : new Date(timelineStartMs),
+                            )}
+                          </span>
                           <span>{formatSimDate(new Date(timelineEndMs))}</span>
                         </div>
                         <div className="mt-1 min-h-[18px] text-[11px] leading-relaxed text-white/50">
@@ -821,6 +840,8 @@ export default function HomePage() {
                       });
                       return;
                     }
+                    // 当前时间线的终点固定为「开始模拟的那一刻」，进度窗口才有意义
+                    if (timelineId === 'current') setCurrentTimeMs(Date.now());
                     setSimStartTime(simTime);
                     setSimStarted(true);
                     setIsRunning(true);
