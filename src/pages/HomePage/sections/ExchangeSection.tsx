@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   TrendingUp,
@@ -22,7 +22,11 @@ import AnimatedNumber from '@/components/AnimatedNumber';
 import MiniTrendChart from '@/components/MiniTrendChart';
 import { ExchangeSkeleton } from '@/components/Skeleton';
 import {
-  generateMockExchangeRate,
+  getRatesData,
+  fetchRealRateHistory,
+  type MarketRatesSnapshot,
+} from '@/services/market';
+import {
   generateMockRateHistory,
   type IExchangeRate,
 } from '@/data/exchange';
@@ -48,6 +52,46 @@ const POPULAR_PAIRS = [
   { base: 'AUD', target: 'CNY' },
 ];
 
+interface ExchangeRateResult {
+  rate: number;
+  change: number;
+  changePercent: number;
+  trend: 'up' | 'down' | 'flat';
+  updatedAt: string;
+}
+
+/** 由快照换算任意货币对；涨跌以历史首尾为基准 */
+function deriveRate(
+  snapshot: MarketRatesSnapshot,
+  history: Array<{ date: string; rate: number }>,
+  baseCurrency: string,
+  targetCurrency: string,
+): ExchangeRateResult {
+  const baseKey = baseCurrency.toLowerCase() as keyof MarketRatesSnapshot['rates'];
+  const targetKey = targetCurrency.toLowerCase() as keyof MarketRatesSnapshot['rates'];
+  const baseRate = snapshot.rates[baseKey];
+  const targetRate = snapshot.rates[targetKey];
+  const rate = baseRate && targetRate ? baseRate / targetRate : 0;
+
+  const first = history[0]?.rate;
+  const last = history.at(-1)?.rate;
+  const change = first !== undefined && last !== undefined ? +(last - first).toFixed(4) : 0;
+  const changePercent =
+    first !== undefined && first > 0 ? +(((last ?? first) - first) / first * 100).toFixed(2) : 0;
+  const trend: 'up' | 'down' | 'flat' =
+    change > 0 ? 'up' : change < 0 ? 'down' : 'flat';
+
+  return {
+    rate: +rate.toFixed(4),
+    change,
+    changePercent,
+    trend,
+    updatedAt: snapshot.source === 'real'
+      ? `${snapshot.date}（真实汇率，来源 currency-api）`
+      : `模拟数据 · ${snapshot.fetchedAt.toLocaleTimeString('zh-CN')}`,
+  };
+}
+
 export default function ExchangeSection() {
   const [baseCurrency, setBaseCurrency] = useState('USD');
   const [targetCurrency, setTargetCurrency] = useState('CNY');
@@ -57,35 +101,110 @@ export default function ExchangeSection() {
   const [amount, setAmount] = useState('100');
   const [historyDays, setHistoryDays] = useState(7);
   const [swapTurns, setSwapTurns] = useState(0);
+  const [snapshot, setSnapshot] = useState<MarketRatesSnapshot | null>(null);
+  const [history, setHistory] = useState<Array<{ date: string; rate: number }>>([]);
+  const requestIdRef = useRef(0);
 
-  // 初始加载骨架屏
+  // 快照加载：真实优先，失败降级 mock；refreshKey / 定时刷新都会重新拉取。
+  /* eslint-disable react-hooks/set-state-in-effect -- 进入加载态需在 effect 内同步置位（同 WeatherSection 模式）。 */
   useEffect(() => {
-    const t = window.setTimeout(() => setLoading(false), 900);
-    return () => window.clearTimeout(t);
-  }, []);
+    const requestId = ++requestIdRef.current;
+    const controller = new AbortController();
+    setLoading(true);
 
-  const customRate = useMemo(
-    () => generateMockExchangeRate(baseCurrency, targetCurrency, refreshKey),
-    [baseCurrency, targetCurrency, refreshKey],
-  );
+    void getRatesData(controller.signal)
+      .then((data) => {
+        if (requestId !== requestIdRef.current || controller.signal.aborted) return;
+        setSnapshot(data);
+        setLoading(false);
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        console.error('[ExchangeSection] 汇率快照加载失败', error);
+        if (requestId === requestIdRef.current) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [refreshKey]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  // 历史走势：选择货币对或天数变化时拉取真实历史（仅真实源）
+  useEffect(() => {
+    if (!snapshot || snapshot.source !== 'real') return;
+    const requestId = ++requestIdRef.current;
+    const controller = new AbortController();
+
+    void fetchRealRateHistory(baseCurrency, targetCurrency, historyDays, controller.signal)
+      .then((points) => {
+        if (requestId !== requestIdRef.current || controller.signal.aborted) return;
+        setHistory(points);
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        console.warn('[ExchangeSection] 汇率历史拉取失败，走势图留空', error);
+        setHistory([]);
+      });
+
+    return () => controller.abort();
+  }, [snapshot, baseCurrency, targetCurrency, historyDays]);
+
+  const customRate = useMemo<ExchangeRateResult>(() => {
+    if (!snapshot) {
+      // 快照未就绪时用 mock 兜底展示（骨架屏阶段的占位）
+      const mock = generateMockRateHistory(baseCurrency, targetCurrency, 1, 0);
+      return {
+        rate: mock.at(-1)?.rate ?? 0,
+        change: 0,
+        changePercent: 0,
+        trend: 'flat',
+        updatedAt: '加载中…',
+      };
+    }
+    return deriveRate(snapshot, history, baseCurrency, targetCurrency);
+  }, [snapshot, history, baseCurrency, targetCurrency]);
 
   const historyData = useMemo(() => {
-    const raw = generateMockRateHistory(baseCurrency, targetCurrency, historyDays, refreshKey, customRate.rate);
+    if (history.length >= 2) return history.map((p) => ({ date: p.date, value: p.rate }));
+    // 真实历史未就绪（或 mock 源）：回退 mock 历史，锚定当前汇率
+    const raw = generateMockRateHistory(baseCurrency, targetCurrency, historyDays, refreshKey, customRate.rate || undefined);
     return raw.map((p) => ({ date: p.date, value: p.rate }));
-  }, [baseCurrency, targetCurrency, historyDays, refreshKey, customRate.rate]);
+  }, [history, baseCurrency, targetCurrency, historyDays, refreshKey, customRate.rate]);
 
   // 常用货币对数据
   const popularRates = useMemo<IExchangeRate[]>(() => {
     return POPULAR_PAIRS.map((p, i) => {
-      const r = generateMockExchangeRate(p.base, p.target, refreshKey);
-      return { ...r, id: `pop-${i}` };
+      if (snapshot) {
+        const derived = deriveRate(snapshot, history, p.base, p.target);
+        return {
+          id: `pop-${i}`,
+          baseCurrency: p.base,
+          targetCurrency: p.target,
+          pair: `${CURRENCIES.find((c) => c.code === p.base)?.name ?? p.base}/${CURRENCIES.find((c) => c.code === p.target)?.name ?? p.target}`,
+          rate: derived.rate,
+          change: derived.change,
+          changePercent: derived.changePercent,
+          trend: derived.trend,
+          updatedAt: derived.updatedAt,
+        };
+      }
+      return {
+        id: `pop-${i}`,
+        baseCurrency: p.base,
+        targetCurrency: p.target,
+        pair: `${CURRENCIES.find((c) => c.code === p.base)?.name ?? p.base}/${CURRENCIES.find((c) => c.code === p.target)?.name ?? p.target}`,
+        rate: 0,
+        change: 0,
+        changePercent: 0,
+        trend: 'flat' as const,
+        updatedAt: '',
+      };
     });
-  }, [refreshKey]);
+  }, [snapshot, history]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
     setRefreshKey((k) => k + 1);
-    await new Promise((r) => setTimeout(r, 600));
+    await new Promise((r) => setTimeout(r, 300));
     setRefreshing(false);
   };
 
@@ -121,7 +240,9 @@ export default function ExchangeSection() {
             </div>
             <div>
               <CardTitle className="text-lg font-semibold">汇率查询</CardTitle>
-              <p className="text-xs text-muted-foreground">模拟汇率 · 常用货币对一键换算</p>
+              <p className="text-xs text-muted-foreground">
+                {snapshot?.source === 'real' ? '真实汇率 · 常用货币对一键换算' : '模拟汇率 · 常用货币对一键换算'}
+              </p>
             </div>
           </div>
           <Button variant="ghost" size="icon" onClick={handleRefresh} aria-label="刷新汇率">
@@ -201,7 +322,9 @@ export default function ExchangeSection() {
                   <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-info/40 to-transparent" />
                   <div className="flex items-center justify-between mb-3">
                     <span className="text-sm font-medium text-muted-foreground">
-                      {customRate.pair}
+                      {CURRENCIES.find((c) => c.code === baseCurrency)?.name ?? baseCurrency}
+                      /
+                      {CURRENCIES.find((c) => c.code === targetCurrency)?.name ?? targetCurrency}
                     </span>
                     <span
                       className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${

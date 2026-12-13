@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   TrendingUp,
@@ -14,6 +14,11 @@ import { Button } from '@/components/ui/button';
 import AnimatedNumber from '@/components/AnimatedNumber';
 import MiniTrendChart from '@/components/MiniTrendChart';
 import { GoldSkeleton } from '@/components/Skeleton';
+import {
+  getGoldData,
+  fetchRealGoldHistory,
+  type MarketGoldSnapshot,
+} from '@/services/market';
 import {
   generateMockGoldPrices,
   generateMockGoldHistory,
@@ -122,18 +127,73 @@ export default function GoldSection() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [snapshot, setSnapshot] = useState<MarketGoldSnapshot | null>(null);
+  const [spotHistory, setSpotHistory] = useState<Array<{ date: string; price: number }>>([]);
+  const requestIdRef = useRef(0);
 
+  // 快照加载：真实优先（XAU 现价 + 国内派生），失败降级 mock。
+  /* eslint-disable react-hooks/set-state-in-effect -- 进入加载态需在 effect 内同步置位（同 WeatherSection 模式）。 */
   useEffect(() => {
-    const t = window.setTimeout(() => setLoading(false), 1000);
-    return () => window.clearTimeout(t);
-  }, []);
+    const requestId = ++requestIdRef.current;
+    const controller = new AbortController();
+    setLoading(true);
 
-  const goldPrices = useMemo(() => generateMockGoldPrices(refreshKey), [refreshKey]);
+    void getGoldData(controller.signal)
+      .then((data) => {
+        if (requestId !== requestIdRef.current || controller.signal.aborted) return;
+        setSnapshot(data);
+        setLoading(false);
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        console.error('[GoldSection] 金价快照加载失败', error);
+        if (requestId === requestIdRef.current) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [refreshKey]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  // 真实现货历史走势（30 天，CDN 逐日并行拉取）
+  useEffect(() => {
+    if (!snapshot || snapshot.source !== 'real') return;
+    const requestId = ++requestIdRef.current;
+    const controller = new AbortController();
+
+    void fetchRealGoldHistory(30, controller.signal)
+      .then((points) => {
+        if (requestId !== requestIdRef.current || controller.signal.aborted) return;
+        setSpotHistory(points);
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        console.warn('[GoldSection] 金价历史拉取失败', error);
+        setSpotHistory([]);
+      });
+
+    return () => controller.abort();
+  }, [snapshot]);
+
+  const goldPrices = useMemo(() => {
+    if (snapshot) {
+      // 真实快照：涨跌以 30 天现货历史首尾为基准（国内品类同比例换算涨跌百分比）
+      const first = spotHistory[0]?.price;
+      const last = spotHistory.at(-1)?.price ?? snapshot.prices[0].price;
+      const changePercent =
+        first !== undefined && first > 0 ? +(((last - first) / first) * 100).toFixed(2) : 0;
+      return snapshot.prices.map((p) => ({
+        ...p,
+        change: +((p.price * changePercent) / 100).toFixed(2),
+        changePercent,
+      }));
+    }
+    return generateMockGoldPrices(refreshKey);
+  }, [snapshot, spotHistory, refreshKey]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
     setRefreshKey((k) => k + 1);
-    await new Promise((r) => setTimeout(r, 600));
+    await new Promise((r) => setTimeout(r, 300));
     setRefreshing(false);
   };
 
@@ -157,7 +217,9 @@ export default function GoldSection() {
             </div>
             <div>
               <CardTitle className="text-lg font-semibold">黄金价格</CardTitle>
-              <p className="text-xs text-muted-foreground">模拟金价 · 多品类走势追踪</p>
+              <p className="text-xs text-muted-foreground">
+                {snapshot?.source === 'real' ? '真实金价 · 多品类走势追踪' : '模拟金价 · 多品类走势追踪'}
+              </p>
             </div>
           </div>
           <Button variant="ghost" size="icon" onClick={handleRefresh} aria-label="刷新金价">
@@ -216,11 +278,17 @@ export default function GoldSection() {
                 {/* 金价卡片网格 */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                   {goldPrices.map((price, i) => {
-                    const historyRaw = generateMockGoldHistory(i, 30, refreshKey, price.price);
-                    const historyData = historyRaw.map((p) => ({
-                      date: p.date,
-                      value: p.price,
-                    }));
+                    // 真实源：现货卡用真实历史，国内品类按现货走势等比缩放；mock 源沿用 mock 历史
+                    const realSpot = snapshot?.source === 'real' && spotHistory.length >= 2;
+                    const scale = realSpot && spotHistory[0].price > 0
+                      ? price.price / spotHistory.at(-1)!.price
+                      : 1;
+                    const historyData = realSpot
+                      ? spotHistory.map((p) => ({ date: p.date.slice(5), value: +(p.price * scale).toFixed(2) }))
+                      : generateMockGoldHistory(i, 30, refreshKey, price.price).map((p) => ({
+                          date: p.date,
+                          value: p.price,
+                        }));
                     return (
                       <GoldCard
                         key={price.id}

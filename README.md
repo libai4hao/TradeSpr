@@ -42,7 +42,8 @@ http://localhost:18001/
 ## 数据与部署说明
 
 - 天气默认请求 Open-Meteo 实时数据；接口不可用时降级为示例数据。设置 `VITE_WEATHER_SOURCE=mock` 可强制使用示例天气。
-- 汇率、黄金和外汇交易均为本地模拟数据，不接入券商，也不构成投资建议。
+- 汇率与黄金默认请求 fawazahmed0/currency-api（jsDelivr CDN）真实行情；接口不可用时降级为示例数据。设置 `VITE_MARKET_SOURCE=mock` 可强制使用示例数据，`VITE_MARKET_REFRESH_INTERVAL_MINUTES` 控制刷新间隔（默认 10 分钟）。
+- 外汇交易（FX 模拟）为本地模拟数据；全站不接入券商，也不构成投资建议。
 - Miaoda 子路径部署由 `MIAODA_APP_ID` 生成 `/app/<appId>` 基础路径；独立部署可设置 `CLIENT_BASE_PATH` 覆盖。
 - `build:lark` 和 `build:standalone` 均通过 Node 包装脚本运行，可在 Windows、Linux 和 macOS 使用。
 

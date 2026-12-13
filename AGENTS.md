@@ -42,11 +42,11 @@
 | 数据/操作 | 来源类型 | 实现要求 | 兜底 |
 |---|---|---|---|
 | 实时天气数据 | real-api | Open-Meteo（`src/services/weather*`），按城市经纬度请求当前天气 + 5 天预报；定位需用户手动点击后才请求 | ✅ 请求失败降级 `src/data/weather.ts` 的 mock |
-| 实时汇率数据 | demo-mock | `src/data/exchange.ts` 定义 8 种货币与 6 个常用货币对 mock 数据 | 本身为 mock |
-| 黄金价格数据 | demo-mock | `src/data/gold.ts` 定义 4 类金价 mock 数据 | 本身为 mock |
+| 实时汇率数据 | real-api | fawazahmed0/currency-api（jsDelivr CDN，`src/services/market.ts`），CNY 基准 8 币种快照，货币对与涨跌由快照 + 历史换算 | ✅ 请求失败降级 `src/data/exchange.ts` 的 mock |
+| 黄金价格数据 | real-api | 同上（`xau` 币种）：XAU/USD、XAU/CNY 换算现货与人民币金价，T+D / 纸黄金按溢价派生 | ✅ 请求失败降级 `src/data/gold.ts` 的 mock |
 | FX 行情 | demo-mock | `src/data/forex-trading.ts` 基准价线性插值 + 时间线波动率 | 本身为 mock |
 
-> **说明**: 天气已接真实 API（失联降级 mock），汇率 / 黄金 / FX 仍为 demo-mock，数据结构按可平滑替换为 real-api 的形态设计。
+> **说明**: 天气、汇率、黄金已接真实 API（失联降级 mock），FX 仍为 demo-mock（基于真实历史汇率水平线性插值 + 时间线波动率）。数据源与刷新间隔可经 `VITE_MARKET_SOURCE` / `VITE_MARKET_REFRESH_INTERVAL_MINUTES` 配置（见 `.env.example`）。
 
 ---
 

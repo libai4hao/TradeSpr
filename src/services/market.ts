@@ -1,0 +1,319 @@
+/**
+ * 汇率 / 黄金行情服务层
+ * 默认使用真实数据（免费无 Key API，浏览器直连）：
+ * - 汇率：fawazahmed0/currency-api（jsDelivr CDN，含历史日期端点，CORS 开放）
+ * - 黄金：currency-api 的 XAU 贵金属数据（现价 + 历史）；国内三品类由现货 × 汇率派生
+ * 真实请求失败时由调用方降级为 src/data 下的 mock。
+ */
+import {
+  generateMockExchangeRate,
+} from '@/data/exchange';
+import {
+  generateMockGoldPrices,
+  type IGoldPrice,
+} from '@/data/gold';
+import { getMarketConfig } from '@/config/market';
+
+/** 汇率模块支持的 8 种货币（与 ExchangeSection 的 CURRENCIES 一致，小写） */
+const CURRENCY_CODES = ['usd', 'eur', 'jpy', 'gbp', 'hkd', 'cny', 'aud', 'cad'] as const;
+type CurrencyCode = (typeof CURRENCY_CODES)[number];
+
+/** 单次拉取的全部汇率快照：以 CNY 为基准换算任意货币对 */
+export interface MarketRatesSnapshot {
+  /** X CNY = rates[xxx]（即 1 XXX 兑多少 CNY） */
+  rates: Record<CurrencyCode, number>;
+  /** 数据日期（YYYY-MM-DD，来自 API） */
+  date: string;
+  source: 'mock' | 'real';
+  fetchedAt: Date;
+}
+
+/** 黄金四品类快照 */
+export interface MarketGoldSnapshot {
+  prices: IGoldPrice[];
+  source: 'mock' | 'real';
+  fetchedAt: Date;
+}
+
+/** 金衡盎司 → 克 */
+const TROY_OUNCE_GRAMS = 31.1034768;
+
+/** 国内三品类相对国际现货的固定价差系数（人民币元/克，模拟国内升水与做市价差） */
+const CNY_GOLD_PREMIUM: Record<string, number> = {
+  '人民币计价金价': 1.0,
+  '黄金T+D': 1.006,
+  '纸黄金': 0.998,
+};
+
+function toFiniteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    const error = new Error('行情请求已取消');
+    error.name = 'AbortError';
+    throw error;
+  }
+}
+
+function throwIfFailed(res: Response, label: string): void {
+  if (!res.ok) {
+    throw new Error(`${label} 请求失败: ${res.status} ${res.statusText}`);
+  }
+}
+
+/** jsDelivr CDN 地址：@latest 取最新，@YYYY-MM-DD 取历史 */
+function currencyApiUrl(date: 'latest' | string, currency: string): string {
+  const tag = date === 'latest' ? '@latest' : `@${date}`;
+  return `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api${tag}/v1/currencies/${currency}.json`;
+}
+
+/**
+ * 拉取真实汇率快照。
+ * 以 CNY 为基准一次取全 8 种货币，任意货币对 = rates[base] / rates[target]。
+ */
+export async function fetchRealRatesSnapshot(signal?: AbortSignal): Promise<MarketRatesSnapshot> {
+  throwIfAborted(signal);
+  const res = await fetch(currencyApiUrl('latest', 'cny'), { signal });
+  throwIfFailed(res, 'currency-api');
+  const payload = (await res.json()) as {
+    date?: unknown;
+    cny?: Record<string, unknown>;
+  };
+  const rates = payload.cny;
+  if (!rates) {
+    throw new Error('currency-api 响应缺少 cny 基准数据');
+  }
+
+  const snapshot = {} as Record<CurrencyCode, number>;
+  for (const code of CURRENCY_CODES) {
+    const value = toFiniteNumber(rates[code]);
+    if (value === null || value <= 0) {
+      throw new Error(`currency-api 响应缺少有效汇率: ${code}`);
+    }
+    snapshot[code] = value;
+  }
+
+  return {
+    rates: snapshot,
+    date: typeof payload.date === 'string' ? payload.date : new Date().toISOString().slice(0, 10),
+    source: 'real',
+    fetchedAt: new Date(),
+  };
+}
+
+/** 拉取指定日期（YYYY-MM-DD）的真实汇率历史，用于走势图 */
+async function fetchRealRateOnDate(date: string, signal?: AbortSignal): Promise<Record<CurrencyCode, number> | null> {
+  try {
+    const res = await fetch(currencyApiUrl(date, 'cny'), { signal });
+    throwIfFailed(res, 'currency-api history');
+    const payload = (await res.json()) as { cny?: Record<string, unknown> };
+    if (!payload.cny) return null;
+    const day = {} as Record<CurrencyCode, number>;
+    let valid = true;
+    for (const code of CURRENCY_CODES) {
+      const value = toFiniteNumber(payload.cny[code]);
+      if (value === null || value <= 0) {
+        valid = false;
+        break;
+      }
+      day[code] = value;
+    }
+    return valid ? day : null;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return null;
+  }
+}
+
+/**
+ * 拉取真实黄金快照：XAU 现价 → 国际现货（USD/oz）→ 派生国内三品类（CNY/g）。
+ * 克换算直接用接口自身的 cny/usd 比值，不依赖外部汇率参数。
+ */
+export async function fetchRealGoldSnapshot(
+  signal?: AbortSignal,
+): Promise<MarketGoldSnapshot> {
+  throwIfAborted(signal);
+  const res = await fetch(currencyApiUrl('latest', 'xau'), { signal });
+  throwIfFailed(res, 'currency-api gold');
+  const payload = (await res.json()) as { date?: unknown; xau?: Record<string, unknown> };
+  if (!payload.xau) {
+    throw new Error('currency-api 响应缺少 xau 数据');
+  }
+
+  // xau 条目语义：1 单位货币可买入的 XAU 数量（如 usd≈0.000268 即 1 USD ≈ 0.000268 oz），
+  // 取倒数得到「1 XAU 兑多少货币」。
+  const xauPerUsd = toFiniteNumber(payload.xau.usd);
+  const xauPerCny = toFiniteNumber(payload.xau.cny);
+  if (xauPerUsd === null || xauPerCny === null || xauPerUsd <= 0 || xauPerCny <= 0) {
+    throw new Error('currency-api xau 数据无效');
+  }
+
+  const usdPerOz = 1 / xauPerUsd;
+  // 用接口自身的 xau.cny / xau.usd 比值换算克价，天然对齐同源数据
+  const cnyPerGram = usdPerOz * (xauPerUsd / xauPerCny) / TROY_OUNCE_GRAMS;
+  const spotPrice = usdPerOz;
+
+  const prices: IGoldPrice[] = [
+    {
+      id: 'gold-real-spot',
+      name: '国际现货黄金',
+      unit: '美元/盎司',
+      price: +spotPrice.toFixed(2),
+      change: 0,
+      changePercent: 0,
+      high: +spotPrice.toFixed(2),
+      low: +spotPrice.toFixed(2),
+      open: +spotPrice.toFixed(2),
+      updateTime: typeof payload.date === 'string' ? payload.date : formatNow(),
+    },
+  ];
+
+  for (const [name, factor] of Object.entries(CNY_GOLD_PREMIUM)) {
+    const price = cnyPerGram * factor;
+    prices.push({
+      id: `gold-real-${name}`,
+      name,
+      unit: '元/克',
+      price: +price.toFixed(2),
+      change: 0,
+      changePercent: 0,
+      high: +price.toFixed(2),
+      low: +price.toFixed(2),
+      open: +price.toFixed(2),
+      updateTime: typeof payload.date === 'string' ? payload.date : formatNow(),
+    });
+  }
+
+  return { prices, source: 'real', fetchedAt: new Date() };
+}
+
+function formatNow(): string {
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/**
+ * 拉取黄金历史走势（USD/oz，最多回看 days 天）。
+ * currency-api 的历史端点按天回退；某天缺失（CDN 未归档）则跳过该天。
+ */
+export async function fetchRealGoldHistory(
+  days: number,
+  signal?: AbortSignal,
+): Promise<Array<{ date: string; price: number }>> {
+  const dates: string[] = [];
+  const today = new Date();
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    dates.push(d.toISOString().slice(0, 10));
+  }
+
+  const results = await Promise.all(
+    dates.map(async (date) => {
+      try {
+        const res = await fetch(currencyApiUrl(date, 'xau'), { signal });
+        if (!res.ok) return null;
+        const payload = (await res.json()) as { date?: unknown; xau?: Record<string, unknown> };
+        const usd = toFiniteNumber(payload.xau?.usd);
+        if (usd === null || usd <= 0) return null;
+        return {
+          date: typeof payload.date === 'string' ? payload.date : date,
+          price: +usd.toFixed(2),
+        };
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        return null;
+      }
+    }),
+  );
+
+  const points = results.filter((p): p is { date: string; price: number } => p !== null);
+  if (points.length < 2) {
+    throw new Error('currency-api 黄金历史数据不足');
+  }
+  return points;
+}
+
+/**
+ * 汇率历史走势：回看 days 天，逐日取 CNY 基准快照后换算目标货币对。
+ */
+export async function fetchRealRateHistory(
+  baseCurrency: string,
+  targetCurrency: string,
+  days: number,
+  signal?: AbortSignal,
+): Promise<Array<{ date: string; rate: number }>> {
+  const dates: string[] = [];
+  const today = new Date();
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    dates.push(d.toISOString().slice(0, 10));
+  }
+
+  const results = await Promise.all(
+    dates.map(async (date) => {
+      const day = await fetchRealRateOnDate(date, signal);
+      if (!day) return null;
+      const base = day[baseCurrency.toLowerCase() as CurrencyCode];
+      const target = day[targetCurrency.toLowerCase() as CurrencyCode];
+      if (!base || !target) return null;
+      return { date, rate: +(base / target).toFixed(4) };
+    }),
+  );
+
+  const points = results.filter((p): p is { date: string; rate: number } => p !== null);
+  if (points.length < 2) {
+    throw new Error('currency-api 汇率历史数据不足');
+  }
+  return points;
+}
+
+/** 统一入口：汇率快照（真实失败降级 mock） */
+export async function getRatesData(signal?: AbortSignal): Promise<MarketRatesSnapshot> {
+  const cfg = getMarketConfig();
+  if (cfg.source === 'mock') {
+    return { rates: mockRatesSnapshot(), date: todayStr(), source: 'mock', fetchedAt: new Date() };
+  }
+  try {
+    return await fetchRealRatesSnapshot(signal);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    console.warn('[MarketService] 真实汇率获取失败，降级为 mock', error);
+    return { rates: mockRatesSnapshot(), date: todayStr(), source: 'mock', fetchedAt: new Date() };
+  }
+}
+
+/** 统一入口：黄金快照（真实失败降级 mock） */
+export async function getGoldData(signal?: AbortSignal): Promise<MarketGoldSnapshot> {
+  const cfg = getMarketConfig();
+  if (cfg.source === 'mock') {
+    return { prices: generateMockGoldPrices(0), source: 'mock', fetchedAt: new Date() };
+  }
+  try {
+    return await fetchRealGoldSnapshot(signal);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    console.warn('[MarketService] 真实金价获取失败，降级为 mock', error);
+    return { prices: generateMockGoldPrices(0), source: 'mock', fetchedAt: new Date() };
+  }
+}
+
+/** mock 降级：从现有 mock 生成器拼出与真实快照同构的数据 */
+function mockRatesSnapshot(): Record<CurrencyCode, number> {
+  const codes = CURRENCY_CODES;
+  const out = {} as Record<CurrencyCode, number>;
+  for (const code of codes) {
+    // 1 XXX 兑 CNY：mock 生成器以货币对输出，这里直接用 CNY→XXX 的倒数
+    const mock = generateMockExchangeRate('CNY', code.toUpperCase(), 0);
+    out[code] = 1 / mock.rate;
+  }
+  return out;
+}
+
+function todayStr(): string {
+  return new Date().toISOString().slice(0, 10);
+}

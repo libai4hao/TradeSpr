@@ -1,0 +1,160 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getMarketConfig } from '@/config/market';
+import {
+  fetchRealGoldSnapshot,
+  fetchRealRatesSnapshot,
+  getGoldData,
+  getRatesData,
+} from './market';
+
+vi.mock('@/config/market', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/config/market')>();
+  return {
+    ...actual,
+    getMarketConfig: vi.fn(actual.getMarketConfig),
+  };
+});
+
+const ratesPayload = {
+  date: '2026-12-13',
+  cny: {
+    usd: 0.1497,
+    eur: 0.1388,
+    jpy: 24.13,
+    gbp: 0.1157,
+    hkd: 1.172,
+    cny: 1,
+    aud: 0.2297,
+    cad: 0.2146,
+  },
+};
+
+const xauPayload = {
+  date: '2026-12-12',
+  xau: {
+    usd: 0.000268138,
+    cny: 0.000040148,
+  },
+};
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status });
+}
+
+describe('market service', () => {
+  beforeEach(() => {
+    vi.mocked(getMarketConfig).mockReturnValue({
+      source: 'real',
+      refreshIntervalMinutes: 10,
+    });
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('汇率快照以 CNY 为基准取全 8 种货币', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(ratesPayload));
+
+    const snapshot = await fetchRealRatesSnapshot();
+
+    expect(snapshot.source).toBe('real');
+    expect(snapshot.date).toBe('2026-12-13');
+    expect(snapshot.rates.usd).toBeCloseTo(0.1497, 10);
+    expect(snapshot.rates.cny).toBe(1);
+    expect(Object.keys(snapshot.rates)).toHaveLength(8);
+
+    const url = new URL(String(vi.mocked(fetch).mock.calls[0][0]));
+    expect(url.pathname).toContain('/v1/currencies/cny.json');
+    expect(url.pathname).toContain('@latest');
+  });
+
+  it('任意货币对 = rates[base] / rates[target]（USD/CNY ≈ 0.1497）', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(ratesPayload));
+
+    const snapshot = await fetchRealRatesSnapshot();
+    const usdPerCny = snapshot.rates.usd / snapshot.rates.cny;
+
+    expect(usdPerCny).toBeCloseTo(0.1497, 6);
+  });
+
+  it('缺少有效货币字段时抛错（由调用方降级 mock）', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      jsonResponse({ date: '2026-12-13', cny: { usd: 0.1497, eur: null } }),
+    );
+
+    await expect(fetchRealRatesSnapshot()).rejects.toThrow(/缺少有效汇率/);
+  });
+
+  it('黄金快照：XAU 现价换算 USD/oz 与 CNY/g，派生国内三品类', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(xauPayload));
+
+    const snapshot = await fetchRealGoldSnapshot();
+
+    expect(snapshot.source).toBe('real');
+    expect(snapshot.prices).toHaveLength(4);
+
+    const spot = snapshot.prices[0];
+    expect(spot.name).toBe('国际现货黄金');
+    expect(spot.unit).toBe('美元/盎司');
+    expect(spot.price).toBeCloseTo(1 / 0.000268138, 0);
+
+    const cnyGold = snapshot.prices.find((p) => p.name === '人民币计价金价')!;
+    expect(cnyGold.unit).toBe('元/克');
+    // 0.000040148 CNY/XAU → 1 XAU = 24907.8 CNY → /31.1035 g ≈ 800.8 CNY/g
+    expect(cnyGold.price).toBeGreaterThan(795);
+    expect(cnyGold.price).toBeLessThan(810);
+
+    const td = snapshot.prices.find((p) => p.name === '黄金T+D')!;
+    expect(td.price).toBeCloseTo(cnyGold.price * 1.006, 1);
+  });
+
+  it('mock source 直接返回模拟数据且不发起 fetch', async () => {
+    vi.mocked(getMarketConfig).mockReturnValue({
+      source: 'mock',
+      refreshIntervalMinutes: 10,
+    });
+
+    const rates = await getRatesData();
+    const gold = await getGoldData();
+
+    expect(rates.source).toBe('mock');
+    expect(gold.source).toBe('mock');
+    expect(gold.prices).toHaveLength(4);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('真实汇率失败时降级为 mock', async () => {
+    vi.mocked(fetch).mockRejectedValue(new Error('network unavailable'));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const result = await getRatesData();
+
+    expect(result.source).toBe('mock');
+    expect(result.rates.usd).toBeGreaterThan(0);
+  });
+
+  it('真实金价失败时降级为 mock', async () => {
+    vi.mocked(fetch).mockRejectedValue(new Error('network unavailable'));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const result = await getGoldData();
+
+    expect(result.source).toBe('mock');
+    expect(result.prices).toHaveLength(4);
+    expect(result.prices[0].price).toBeGreaterThan(0);
+  });
+
+  it('已取消的请求直接抛出，不降级 mock', async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(getRatesData(controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
