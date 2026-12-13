@@ -994,12 +994,14 @@ export default function ForexTradingSection({
                 </>
               ) : (
                 <>
-                  {/* 贷款按钮 */}
+                  {/* 贷款按钮：运行中才可申请，避免未开始时误贷后被重置清空 */}
                   <Button
                     variant="outline"
                     size="sm"
                     className="h-8 gap-1 text-xs"
                     onClick={() => setShowLoanDialog(true)}
+                    disabled={!isRunning}
+                    title={isRunning ? '申请虚拟银行贷款' : '开始模拟后可申请贷款'}
                   >
                     <Landmark className="size-3.5" />
                     虚拟银行贷款
