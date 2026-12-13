@@ -84,10 +84,15 @@ function formatDateTime(date: Date): string {
   return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/** 按显示精度取符号，避免 0.0001% 舍入成「+0.00%」（契约：0 不带符号） */
+function signedPrefix(value: number, decimals: number): string {
+  const rounded = +value.toFixed(decimals);
+  return rounded > 0 ? '+' : rounded < 0 ? '-' : '';
+}
+
 /** 盈亏统一格式化：0 不带符号，正数带 +，负数保留 - */
 function formatSignedUsd(value: number, decimals = 2): string {
-  const sign = value > 0 ? '+' : value < 0 ? '-' : '';
-  return `${sign}$${Math.abs(value).toFixed(decimals)}`;
+  return `${signedPrefix(value, decimals)}$${Math.abs(value).toFixed(decimals)}`;
 }
 
 /** 盈亏统一配色：涨红跌绿，0 走中性灰 */
@@ -99,7 +104,7 @@ function pnlTone(value: number): string {
 
 /** 百分比盈亏：0 不带符号 */
 function formatSignedPct(value: number, decimals = 2): string {
-  const sign = value > 0 ? '+' : value < 0 ? '-' : '';
+  const sign = signedPrefix(value, decimals);
   return `${sign}${Math.abs(value).toFixed(decimals)}%`;
 }
 
@@ -151,7 +156,6 @@ function settleAccountAtTime(
 
 interface ForexTradingSectionProps {
   simTime: Date;
-  speed: number;
   isRunning: boolean;
   isTimeTraveling?: boolean;
   timelineId: string;
@@ -162,7 +166,8 @@ interface ForexTradingSectionProps {
   simStarted: boolean; // 模拟是否已开始（用户点击开始后为 true）
   initialBalance: number;
   onTimelineChange: (id: string) => void;
-  onStartSimulation: () => void;
+  /** 开始/重启模拟：重启时传入修正后的起点（闭包里的 simTime 可能已过期） */
+  onStartSimulation: (startTime: Date) => void;
   onPauseSimulation: () => void;
   onEndSimulation: () => void;
   onInitialBalanceChange: (val: number) => void;
@@ -375,10 +380,24 @@ export default function ForexTradingSection({
     [currentMusicId],
   );
 
-  const showToast = useCallback((type: 'success' | 'error', msg: string) => {
-    setToast({ type, msg });
-    setTimeout(() => setToast(null), 2500);
+  // 连续 toast 时重置计时器，且卸载时清理，避免对已卸载组件 setState
+  const toastTimerRef = useRef<number | null>(null);
+  const clearToastTimer = useCallback(() => {
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
   }, []);
+  useEffect(() => clearToastTimer, [clearToastTimer]);
+
+  const showToast = useCallback((type: 'success' | 'error', msg: string) => {
+    clearToastTimer();
+    setToast({ type, msg });
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast(null);
+    }, 2500);
+  }, [clearToastTimer]);
 
   // 播放指定曲目
   const playMusic = useCallback((trackId: string) => {
@@ -795,7 +814,7 @@ export default function ForexTradingSection({
       simStartRef.current = new Date(startTime);
       realStartRef.current = new Date();
     }
-    onStartSimulation();
+    onStartSimulation(startTime);
     if (musicEnabled && !musicPlaying) {
       playMusic(currentMusicId);
     }
@@ -1248,7 +1267,7 @@ export default function ForexTradingSection({
                     data={miniChartData}
                     color={miniUp ? '#e11d48' : '#059669'}
                     height={48}
-                    up={miniUp}
+                    trend={miniUp ? 'up' : 'down'}
                   />
                 </div>
 

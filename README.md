@@ -69,7 +69,7 @@ src/
 ├── components/          # 基础 UI 组件（禁止存放业务组件）
 │   ├── Layout.tsx       # 全局布局容器（含 <Outlet />）
 │   └── ui/              # shadcn/ui 内置组件（勿修改）
-├── config/              # 站点配置（版本号、风险提示文案等）
+├── config/              # 站点配置（当前仅 weather.ts 数据源配置；版本号与风险提示文案在组件内维护）
 ├── data/                # 模拟数据（weather / exchange / gold / forex-trading）
 ├── services/            # 外部接口封装（Open-Meteo 天气）
 ├── pages/               # 页面模块（每个页面一个目录）
@@ -91,7 +91,7 @@ public/                  # 静态资源（favicon、图片等，Vite 原样拷�
 
 - `src/App.tsx` 注册首页（`index`）与 404（`*`）两条路由
 - `src/components/Layout.tsx` 提供全局布局与 `<Outlet />`
-- `src/index.tsx` 负责 Provider、错误边界和基于 Vite `base` 的 Router 配置
+- `src/index.tsx` 负责 StrictMode、错误边界和基于 Vite `base` 的 Router 配置
 
 ---
 
@@ -133,7 +133,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 ## 路由配置
 
 - 新增页面需在 `src/App.tsx` 的 `<Routes>` 内注册 `<Route>`
-- `BrowserRouter` 已在 `index.tsx` 中配置，`app.tsx` 中**禁止**再包裹 Router
+- `BrowserRouter` 已在 `index.tsx` 中配置，`App.tsx` 中**禁止**再包裹 Router
 
 ---
 

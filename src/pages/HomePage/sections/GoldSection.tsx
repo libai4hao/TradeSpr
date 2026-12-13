@@ -91,7 +91,7 @@ function GoldCard({ price, index, historyData }: { price: IGoldPrice; index: num
 
       {/* 迷你走势图 */}
       <div className="-mx-2 mb-3">
-        <MiniTrendChart data={historyData} color={trendColor} height={50} up={!isDown} />
+        <MiniTrendChart data={historyData} color={trendColor} height={50} trend={isUp ? 'up' : isDown ? 'down' : 'flat'} />
       </div>
 
       <div className="grid grid-cols-3 gap-2 pt-3 border-t border-border/30">

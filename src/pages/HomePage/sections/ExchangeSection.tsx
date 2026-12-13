@@ -266,7 +266,7 @@ export default function ExchangeSection() {
                         </button>
                       </div>
                     </div>
-                    <MiniTrendChart data={historyData} color={trendColor} height={64} up={!isDown} />
+                    <MiniTrendChart data={historyData} color={trendColor} height={64} trend={isUp ? 'up' : isDown ? 'down' : 'flat'} />
                   </div>
                 </div>
 

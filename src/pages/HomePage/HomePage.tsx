@@ -878,7 +878,6 @@ export default function HomePage() {
 
                 <ForexTradingSection
                   simTime={simTime}
-                  speed={speed}
                   isRunning={isRunning}
                   isTimeTraveling={isTimeTraveling}
                   timelineId={timelineId}
@@ -889,8 +888,9 @@ export default function HomePage() {
                   simStarted={simStarted}
                   initialBalance={initialBalance}
                   onTimelineChange={handleTimelineChange}
-                  onStartSimulation={() => {
-                    if (!(simTime instanceof Date) || isNaN(simTime.getTime()) || simTime.getTime() === 0) {
+                  onStartSimulation={(startTime) => {
+                    // 重启时子组件传入修正后的起点；闭包里的 simTime 在该场景已过期
+                    if (!(startTime instanceof Date) || isNaN(startTime.getTime()) || startTime.getTime() === 0) {
                       import('sonner').then(({ toast }) => {
                         toast.error('模拟起点时间无效，请重新选择时间节点');
                       });
@@ -898,7 +898,7 @@ export default function HomePage() {
                     }
                     // 当前时间线的终点固定为「开始模拟的那一刻」，进度窗口才有意义
                     if (timelineId === 'current') setCurrentTimeMs(Date.now());
-                    setSimStartTime(simTime);
+                    setSimStartTime(startTime);
                     setSimStarted(true);
                     setIsRunning(true);
                   }}

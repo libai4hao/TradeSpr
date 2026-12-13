@@ -1,4 +1,4 @@
-// EXPORTS: IExchangeRate, MOCK_EXCHANGE_RATES, generateMockExchangeRate, generateMockRateHistory
+// EXPORTS: IExchangeRate, generateMockExchangeRate, generateMockRateHistory
 
 export interface IExchangeRate {
   id: string;
@@ -149,39 +149,3 @@ export function generateMockRateHistory(
 
   return points;
 }
-
-export const MOCK_EXCHANGE_RATES: IExchangeRate[] = [
-  {
-    id: '1',
-    baseCurrency: 'USD',
-    targetCurrency: 'CNY',
-    pair: '美元/人民币',
-    rate: 7.2456,
-    change: 0.0123,
-    changePercent: 0.17,
-    trend: 'up',
-    updatedAt: '2024-01-15 14:30:00',
-  },
-  {
-    id: '2',
-    baseCurrency: 'EUR',
-    targetCurrency: 'CNY',
-    pair: '欧元/人民币',
-    rate: 7.8932,
-    change: -0.0245,
-    changePercent: 0.31,
-    trend: 'down',
-    updatedAt: '2024-01-15 14:30:00',
-  },
-  {
-    id: '3',
-    baseCurrency: 'JPY',
-    targetCurrency: 'CNY',
-    pair: '日元/人民币',
-    rate: 0.0486,
-    change: 0.0003,
-    changePercent: 0.62,
-    trend: 'up',
-    updatedAt: '2024-01-15 14:30:00',
-  },
-];

@@ -3,11 +3,29 @@ import type { EChartsOption } from 'echarts';
 
 const ReactECharts = lazy(() => import('echarts-for-react'));
 
+type ChartTrend = 'up' | 'down' | 'flat';
+
+function deriveTrend(data: Array<{ value: number }>): ChartTrend {
+  const first = data[0]?.value;
+  const last = data.at(-1)?.value;
+  if (first === undefined || last === undefined) return 'flat';
+  if (last > first) return 'up';
+  if (last < first) return 'down';
+  return 'flat';
+}
+
+const TREND_LABELS: Record<ChartTrend, string> = {
+  up: '上涨走势图',
+  down: '下跌走势图',
+  flat: '持平走势图',
+};
+
 interface MiniTrendChartProps {
   data: Array<{ date: string; value: number }>;
   color: string;
   height?: number;
-  up?: boolean;
+  /** 涨/跌/持平；缺省时按数据首尾推断（与调用方徽章口径不一致时以显式传值为准） */
+  trend?: ChartTrend;
 }
 
 /**
@@ -18,8 +36,9 @@ export default function MiniTrendChart({
   data,
   color,
   height = 60,
-  up = true,
+  trend,
 }: MiniTrendChartProps) {
+  const effectiveTrend = trend ?? deriveTrend(data);
   const option = useMemo<EChartsOption>(() => {
     const values = data.map((d) => d.value);
     const dates = data.map((d) => d.date);
@@ -91,8 +110,8 @@ export default function MiniTrendChart({
       style={{ height }}
       className="w-full -mx-1"
       role="img"
-      aria-label={up ? '上涨走势图' : '下跌走势图'}
-      data-trend={up ? 'up' : 'down'}
+      aria-label={TREND_LABELS[effectiveTrend]}
+      data-trend={effectiveTrend}
     >
       <Suspense fallback={<div className="h-full w-full animate-pulse rounded bg-muted/30" aria-hidden="true" />}>
         <ReactECharts
