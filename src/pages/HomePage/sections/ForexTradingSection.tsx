@@ -973,7 +973,7 @@ export default function ForexTradingSection({
                         if (Number.isFinite(v)) onInitialBalanceChange(v);
                       }}
                       onBlur={() => {
-                        // 最低 $100：手输越界在失焦时纠正（不打断输入过程）
+                        // 最低 $100：HomePage 在数值变化时夹紧到 100，失焦时兜底纠正
                         if (!Number.isFinite(initialBalance) || initialBalance < 100) {
                           onInitialBalanceChange(100);
                         }

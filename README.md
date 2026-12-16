@@ -19,8 +19,8 @@ bun run build:lark
 # 单元测试（vitest）
 bun run test
 
-# 完整门禁（Windows 无 bash 时跳过 build）
-bun run lint && bun run test && bun run build
+# 完整门禁（Windows 无 bash 时跳过 build，只跑 lint + test；等价于 precommit）
+bun run lint && bun run test
 ```
 
 一条龙命令
@@ -41,7 +41,7 @@ http://localhost:18001/
 
 ## 数据与部署说明
 
-- 天气默认请求 Open-Meteo 实时数据；接口不可用时降级为示例数据。设置 `VITE_WEATHER_SOURCE=mock` 可强制使用示例天气。
+- 天气默认请求 Open-Meteo 实时数据（内置 6 城坐标优先，其余城市先经 Open-Meteo Geocoding 解析再请求天气）；接口不可用时降级为示例数据。设置 `VITE_WEATHER_SOURCE=mock` 可强制使用示例天气，`VITE_WEATHER_REFRESH_INTERVAL_MINUTES` 控制刷新间隔（默认 30 分钟）。
 - 汇率与黄金默认请求 fawazahmed0/currency-api（jsDelivr CDN）真实行情；接口不可用时降级为示例数据。设置 `VITE_MARKET_SOURCE=mock` 可强制使用示例数据，`VITE_MARKET_REFRESH_INTERVAL_MINUTES` 控制刷新间隔（默认 10 分钟）。
 - 外汇交易（FX 模拟）为本地模拟数据；全站不接入券商，也不构成投资建议。
 - Miaoda 子路径部署由 `MIAODA_APP_ID` 生成 `/app/<appId>` 基础路径；独立部署可设置 `CLIENT_BASE_PATH` 覆盖。
@@ -70,15 +70,15 @@ src/
 ├── components/          # 基础 UI 组件（禁止存放业务组件）
 │   ├── Layout.tsx       # 全局布局容器（含 <Outlet />）
 │   └── ui/              # shadcn/ui 内置组件（勿修改）
-├── config/              # 站点配置（当前仅 weather.ts 数据源配置；版本号与风险提示文案在组件内维护）
+├── config/              # 站点配置（weather.ts / market.ts 数据源与刷新间隔；版本号与风险提示文案在组件内维护）
 ├── data/                # 模拟数据（weather / exchange / gold / forex-trading）
-├── services/            # 外部接口封装（Open-Meteo 天气）
+├── services/            # 外部接口封装（Open-Meteo 天气 / currency-api 汇率与黄金）
 ├── pages/               # 页面模块（每个页面一个目录）
 │   ├── HomePage/        # 首页：天气 / 汇率 / 黄金 / FX 四模块
 │   │   ├── HomePage.tsx
 │   │   └── sections/
 │   └── NotFoundPage/
-├── hooks/               # 自定义 Hooks
+├── hooks/               # 自定义 Hooks（useExchangeRates / useGoldMarket 等）
 └── lib/                 # 工具函数（cn() 等）
 
 public/                  # 静态资源（favicon、图片等，Vite 原样拷贝）

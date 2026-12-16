@@ -102,7 +102,7 @@ type TimeMachineNode = {
   group: string;
   offsetHours?: number;
   offsetDays?: number;
-  /** 年份级节点：落到对应虚拟时间线内最接近该年 1 月 1 日的时点 */
+  /** 年份级节点：2006/2010/2012 留在当前时间线落到该年 1 月 1 日；2015/2020 落到对应虚拟时间线内 */
   targetYear?: number;
 };
 
@@ -139,7 +139,7 @@ const SPEED_OPTIONS = [
 ];
 
 export default function HomePage() {
-  const [activeTab, setActiveTab] = useState<TabId>('gold');
+  const [activeTab, setActiveTab] = useState<TabId>('gold'); // 默认首屏：黄金 Tab
 
   // 定位相关
   const [locating, setLocating] = useState(false);
