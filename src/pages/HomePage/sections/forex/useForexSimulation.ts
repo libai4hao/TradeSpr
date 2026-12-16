@@ -24,6 +24,7 @@ import {
 import { useFxRealRates } from '@/hooks/useFxRealRates';
 import { formatDateTime, formatSignedUsd } from './format';
 import { settleAccountAtTime } from './settle';
+import { resolveSimulationStart } from './start-simulation';
 
 export interface ForexSimulationProps {
   simTime: Date;
@@ -59,7 +60,6 @@ export function useForexSimulation({
   onTimelineChange,
   onStartSimulation,
   onEndSimulation,
-  onInitialBalanceChange,
   onSkipToEnd,
 }: ForexSimulationProps) {
   const [account, setAccount] = useState<IAccount>(getInitialAccount(initialBalance));
@@ -707,19 +707,22 @@ export function useForexSimulation({
   }, [simTime, timelineEndMs, simStarted, isRunning, timelineEnded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleStartSimulation = () => {
-    let startTime = simTime;
-    if (settlementStartedRef.current || simTime.getTime() >= timelineEndMs) {
-      startTime = timelineId === 'current'
-        ? new Date(Date.now() - 7 * 86400000)
-        : new Date(timelineEndMs - 7 * 86400000);
+    const plan = resolveSimulationStart({
+      simTime,
+      timelineId,
+      timelineEndMs,
+      settled: settlementStartedRef.current,
+      now: new Date(),
+    });
+    if (plan.restart) {
       onTimelineChange(timelineId);
-      resetSimulationState(startTime, timeline);
+      resetSimulationState(plan.startTime, timeline);
     }
     if (!simStarted) {
-      simStartRef.current = new Date(startTime);
+      simStartRef.current = new Date(plan.startTime);
       realStartRef.current = new Date();
     }
-    onStartSimulation(startTime);
+    onStartSimulation(plan.startTime);
     if (musicEnabled && !musicPlaying) {
       playMusic(currentMusicId);
     }
@@ -824,7 +827,6 @@ export function useForexSimulation({
     handleNewSimulation,
     handleMusicToggle,
     handleMusicChange,
-    onInitialBalanceChange,
   };
 }
 

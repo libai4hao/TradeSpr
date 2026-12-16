@@ -127,6 +127,21 @@ describe('market service', () => {
     expect(snapshot.rates.usd).toBeCloseTo(1 / 0.1497, 10);
   });
 
+  it('按日端点返回 5xx（非 404）时不再连续回看 4 个日期，直接回退 @latest', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse({ error: 'server error' }, 500))
+      .mockResolvedValueOnce(jsonResponse(ratesPayload));
+
+    const snapshot = await fetchRealRatesSnapshot();
+
+    const calls = vi.mocked(fetch).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(String(calls[0][0])).toContain(`@${localDateDaysAgo(0)}`);
+    expect(String(calls[1][0])).toContain('@latest');
+    expect(snapshot.source).toBe('real');
+    expect(snapshot.rates.usd).toBeCloseTo(1 / 0.1497, 10);
+  });
+
   it('回看窗口内（今天起 4 个按日端点）全部不可用时才回退 @latest', async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(jsonResponse({ error: 'not found' }, 404))

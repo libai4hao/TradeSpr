@@ -242,6 +242,8 @@ async function fetchCurrencySnapshotPayload(
     try {
       const res = await fetch(currencyApiUrl(date, currency), { signal: withTimeout(signal) });
       if (res.ok) return await res.json();
+      // 仅「当天尚未归档」的 404 继续向前找；5xx 等其它异常连续回看无意义，直接回退 @latest
+      if (res.status !== 404) break;
       // 非 2xx（如当天尚未归档的 404）继续向前找一天
     } catch (error) {
       const isAbort =

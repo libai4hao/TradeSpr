@@ -1,0 +1,150 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import {
+  FOREX_PAIRS,
+  TIMELINES,
+  getPriceAtTimeAnchored,
+  getRealRateForPair,
+} from '@/data/forex-trading';
+import { useFxRealRates, type FxRealRateAnchor } from '@/hooks/useFxRealRates';
+import { useForexSimulation, type ForexSimulationProps } from './useForexSimulation';
+
+vi.mock('@/hooks/useFxRealRates', () => ({
+  useFxRealRates: vi.fn(),
+}));
+
+const DAY = 86400000;
+const simTime = new Date('2026-12-10T00:00:00Z');
+const timelineEndMs = new Date('2026-12-17T00:00:00Z').getTime();
+const currentTimeline = TIMELINES.find((t) => t.id === 'current')!;
+const eurUsd = FOREX_PAIRS.find((p) => p.symbol === 'EUR/USD')!;
+
+const anchorRates = { usd: 7, eur: 7.8, jpy: 0.045, gbp: 9, hkd: 0.9, cny: 1, aud: 4.5, cad: 5 };
+const realAnchor: FxRealRateAnchor = { rates: anchorRates, date: '2026-12-16' };
+
+function makeProps(overrides: Partial<ForexSimulationProps> = {}): ForexSimulationProps {
+  return {
+    simTime,
+    isRunning: false,
+    timelineId: 'current',
+    timelineStartMs: new Date(2024, 0, 1).getTime(),
+    timelineEndMs,
+    newsAnchorMs: simTime.getTime(),
+    simStarted: false,
+    initialBalance: 10000,
+    onTimelineChange: vi.fn(),
+    onStartSimulation: vi.fn(),
+    onPauseSimulation: vi.fn(),
+    onEndSimulation: vi.fn(),
+    onInitialBalanceChange: vi.fn(),
+    onSkipToEnd: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe('useForexSimulation', () => {
+  beforeEach(() => {
+    vi.mocked(useFxRealRates).mockReturnValue(null);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('未开始模拟时真实锚点到达：立即把报价刷新为锚定后的真实交叉汇率', () => {
+    const props = makeProps();
+    const { result, rerender } = renderHook((p: ForexSimulationProps) => useForexSimulation(p), {
+      initialProps: props,
+    });
+    const simulated = getPriceAtTimeAnchored(eurUsd, simTime, currentTimeline, null);
+    expect(result.current.prices['EUR/USD']).toBe(simulated);
+
+    vi.mocked(useFxRealRates).mockReturnValue(realAnchor);
+    rerender(props);
+
+    const anchored = getPriceAtTimeAnchored(
+      eurUsd,
+      simTime,
+      currentTimeline,
+      getRealRateForPair(eurUsd, anchorRates),
+    );
+    expect(anchored).not.toBe(simulated);
+    expect(result.current.prices['EUR/USD']).toBe(anchored);
+    expect(result.current.realAnchor).toEqual(realAnchor);
+  });
+
+  it('已开始模拟后锚点才到达：不中途改价，报价保持模拟基准', () => {
+    const props = makeProps({ simStarted: true, isRunning: true });
+    const { result, rerender } = renderHook((p: ForexSimulationProps) => useForexSimulation(p), {
+      initialProps: props,
+    });
+    const simulated = getPriceAtTimeAnchored(eurUsd, simTime, currentTimeline, null);
+
+    vi.mocked(useFxRealRates).mockReturnValue(realAnchor);
+    rerender(props);
+
+    expect(result.current.prices['EUR/USD']).toBe(simulated);
+  });
+
+  it('开始模拟（窗口内未结算）：沿用 simTime 作为起点，不重置也不通知切换时间线', () => {
+    const props = makeProps();
+    const { result } = renderHook(() => useForexSimulation(props));
+
+    act(() => result.current.handleStartSimulation());
+
+    expect(props.onStartSimulation).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(props.onStartSimulation).mock.calls[0][0].getTime()).toBe(simTime.getTime());
+    expect(props.onTimelineChange).not.toHaveBeenCalled();
+    expect('onInitialBalanceChange' in result.current).toBe(false);
+  });
+
+  it('「现在」节点停在终点后开始模拟：显式重置为「现在往前 7 天」并通知时间线', () => {
+    const atEnd = new Date(timelineEndMs);
+    const expectedStart = new Date(Date.now() - 7 * DAY);
+    const props = makeProps({ simTime: atEnd });
+    const { result } = renderHook(() => useForexSimulation(props));
+
+    act(() => result.current.handleStartSimulation());
+
+    expect(props.onTimelineChange).toHaveBeenCalledWith('current');
+    expect(props.onStartSimulation).toHaveBeenCalledTimes(1);
+    const start = vi.mocked(props.onStartSimulation).mock.calls[0][0];
+    expect(Math.abs(start.getTime() - expectedStart.getTime())).toBeLessThan(2000);
+    expect(result.current.prices['EUR/USD']).toBe(
+      getPriceAtTimeAnchored(eurUsd, start, currentTimeline, null),
+    );
+  });
+
+  it('历史时间线停在终点后开始模拟：重置为「时间线终点往前 7 天」', () => {
+    const year2010 = TIMELINES.find((t) => t.id === 'year-2010')!;
+    const endMs = new Date(2010, 0, 1).getTime() + year2010.durationDays * DAY;
+    const props = makeProps({
+      simTime: new Date(endMs),
+      timelineId: 'year-2010',
+      timelineEndMs: endMs,
+    });
+    const { result } = renderHook(() => useForexSimulation(props));
+
+    act(() => result.current.handleStartSimulation());
+
+    expect(props.onTimelineChange).toHaveBeenCalledWith('year-2010');
+    expect(vi.mocked(props.onStartSimulation).mock.calls[0][0].getTime()).toBe(endMs - 7 * DAY);
+  });
+
+  it('本轮已结算后再次开始：即使 simTime 在窗口内也重置为新一轮 7 天窗口', () => {
+    const props = makeProps();
+    const { result } = renderHook(() => useForexSimulation(props));
+
+    act(() => result.current.handleEndSimulation());
+    expect(props.onEndSimulation).toHaveBeenCalledTimes(1);
+    expect(result.current.timelineEnded).toBe(false);
+    expect(result.current.reportDialogOpen).toBe(true);
+
+    act(() => result.current.handleStartSimulation());
+    expect(props.onTimelineChange).toHaveBeenCalledWith('current');
+    const start = vi.mocked(props.onStartSimulation).mock.calls[0][0];
+    expect(Math.abs(start.getTime() - (Date.now() - 7 * DAY))).toBeLessThan(2000);
+  });
+});
