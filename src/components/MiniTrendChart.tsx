@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState, type PointerEvent } from 'react';
 import {
   buildAreaPath,
   buildSmoothLinePath,
+  buildStraightLinePath,
   buildTrendPoints,
   findNearestIndex,
 } from './trend-geometry';
@@ -29,6 +30,12 @@ interface MiniTrendChartProps {
   height?: number;
   /** 涨/跌/持平；缺省时按数据首尾推断（与调用方徽章口径不一致时以显式传值为准） */
   trend?: ChartTrend;
+  /** 是否使用 Catmull-Rom 平滑（默认 true）；真实稀疏数据建议传 false，逐点直连 */
+  smooth?: boolean;
+  /** 是否在每个采样点画圆点，直观展示真实数据点数 */
+  showPoints?: boolean;
+  /** 无障碍描述；缺省用趋势文案 */
+  ariaLabel?: string;
 }
 
 /**
@@ -40,6 +47,9 @@ export default function MiniTrendChart({
   color,
   height = 60,
   trend,
+  smooth = true,
+  showPoints = false,
+  ariaLabel,
 }: MiniTrendChartProps) {
   const effectiveTrend = trend ?? deriveTrend(data);
   const gradientId = `trend-${useId().replace(/:/g, '')}`;
@@ -49,12 +59,13 @@ export default function MiniTrendChart({
   const { points, linePath, areaPath } = useMemo(() => {
     const values = data.map((d) => d.value);
     const nextPoints = buildTrendPoints(values, height);
+    const linePath = smooth ? buildSmoothLinePath(nextPoints) : buildStraightLinePath(nextPoints);
     return {
       points: nextPoints,
-      linePath: buildSmoothLinePath(nextPoints),
-      areaPath: buildAreaPath(nextPoints, height),
+      linePath,
+      areaPath: buildAreaPath(nextPoints, height, smooth),
     };
-  }, [data, height]);
+  }, [data, height, smooth]);
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const el = containerRef.current;
@@ -73,7 +84,7 @@ export default function MiniTrendChart({
       style={{ height }}
       className="relative w-full -mx-1"
       role="img"
-      aria-label={TREND_LABELS[effectiveTrend]}
+      aria-label={ariaLabel ?? TREND_LABELS[effectiveTrend]}
       data-trend={effectiveTrend}
       onPointerMove={handlePointerMove}
       onPointerLeave={() => setHoverIndex(null)}
@@ -117,6 +128,21 @@ export default function MiniTrendChart({
           )}
         </svg>
       )}
+      {/* 采样点圆点用 HTML 绝对定位，避免 SVG preserveAspectRatio="none" 横向拉伸变形 */}
+      {showPoints &&
+        points.map((point, index) => (
+          <span
+            key={`${data[index]?.date ?? index}-${index}`}
+            aria-hidden="true"
+            className="pointer-events-none absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-background"
+            style={{
+              left: `${point.x}%`,
+              top: `${(point.y / Math.max(height, 1)) * 100}%`,
+              backgroundColor: color,
+              opacity: 0.8,
+            }}
+          />
+        ))}
       {hoverPoint && hoverDatum && (
         <span
           aria-hidden="true"

@@ -218,21 +218,38 @@ function dateStringsEndingAt(endDate: string, days: number): string[] {
   return dates;
 }
 
-/** 快照优先取本地当天的按日端点（比 @latest 更新），当天不可用（非 2xx 或网络异常）时回退 @latest */
+/** 快照按日端点向前回看的天数（currency-api 通常在 T-1 ~ T-2 才归档当日数据） */
+const SNAPSHOT_DATE_LOOKBACK_DAYS = 3;
+
+function dateStringDaysAgo(daysAgo: number): string {
+  const now = new Date();
+  return formatLocalDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo));
+}
+
+/**
+ * 快照优先按「明确日期」端点从今天逐日向前找第一个已发布的数据（最多回看 3 天）。
+ * 这样同一天内重复访问总是命中同一个固定版本，不会被 @latest 的滚动 CDN 版本左右；
+ * 只有所有按日端点都不可用时才回退 @latest。
+ */
 async function fetchCurrencySnapshotPayload(
   currency: string,
   label: string,
   signal?: AbortSignal,
 ): Promise<unknown> {
   throwIfAborted(signal);
-  try {
-    const todayRes = await fetch(currencyApiUrl(todayStr(), currency), { signal: withTimeout(signal) });
-    if (todayRes.ok) return await todayRes.json();
-  } catch (error) {
-    const isAbort =
-      signal?.aborted || (error as { name?: unknown } | null)?.name === 'AbortError';
-    if (isAbort) throw error;
-    // 当天端点网络异常/超时（如 CDN 连接被重置/关闭）时继续尝试 @latest，避免直接降级 mock
+  for (let daysAgo = 0; daysAgo <= SNAPSHOT_DATE_LOOKBACK_DAYS; daysAgo++) {
+    const date = dateStringDaysAgo(daysAgo);
+    try {
+      const res = await fetch(currencyApiUrl(date, currency), { signal: withTimeout(signal) });
+      if (res.ok) return await res.json();
+      // 非 2xx（如当天尚未归档的 404）继续向前找一天
+    } catch (error) {
+      const isAbort =
+        signal?.aborted || (error as { name?: unknown } | null)?.name === 'AbortError';
+      if (isAbort) throw error;
+      // 网络层异常（如 CDN 连接被重置/超时）时连续重试无意义，直接回退 @latest
+      break;
+    }
   }
   const latestRes = await fetch(currencyApiUrl('latest', currency), { signal: withTimeout(signal) });
   throwIfFailed(latestRes, label);

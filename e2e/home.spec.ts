@@ -44,4 +44,18 @@ test.describe('TradeSpar 首页', () => {
     expect(await page.locator('main svg').count()).toBeGreaterThan(0);
     await expect(page.locator('.recharts-wrapper')).toHaveCount(0);
   });
+
+  test('时光机选择 2010 年：落入独立时间线，时钟/进度/新闻锚点一致', async ({ page }) => {
+    await page.goto('/');
+
+    await page.getByRole('button', { name: '2010 年', exact: true }).click();
+
+    await expect(page.locator('main')).toContainText('2010 欧债危机');
+    await expect(page.locator('main')).toContainText('2010.01.01');
+    await expect(page.locator('main')).toContainText('0.0%');
+    // 独立时间线的新闻锚点落在进度窗口内（不再出现「零新闻节点」）
+    await expect(
+      page.getByRole('button', { name: /希腊主权债务危机发酵/ }),
+    ).toBeVisible();
+  });
 });

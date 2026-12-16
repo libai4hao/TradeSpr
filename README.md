@@ -82,12 +82,19 @@ src/
 ├── pages/               # 页面模块（每个页面一个目录）
 │   ├── HomePage/        # 首页：天气 / 汇率 / 黄金 / FX 四模块
 │   │   ├── HomePage.tsx        # 页面状态与 Tab 内容装配
-│   │   ├── HomePageChrome.tsx  # 顶栏、页脚与实时时钟
+│   │   ├── HomePageChrome.tsx  # 顶栏、页脚、实时时钟与按 Tab 的状态语义
+│   │   ├── TimeMachinePanel.tsx # FX 时光机控制舱视图（时钟/倍速/时间线标尺/节点）
+│   │   ├── useTimeMachine.ts   # 时光机状态机（模拟时间、进度窗口、启动/暂停/结束）
+│   │   ├── time-machine.ts     # 时光机节点配置与纯函数（节点→时间线/模拟时间）
 │   │   ├── home-tabs.ts        # 模块 Tab 定义与类型
 │   │   ├── home-time.ts        # 模拟时间格式化
-│   │   └── sections/           # 各模块与子组件（forex/ 为 FX 格式化、结算与展示组件）
+│   │   └── sections/           # 各模块与子组件
+│   │       └── forex/          # FX 模拟状态机、交易卡、快讯、弹窗、格式化与结算
+│   │           ├── useForexSimulation.ts # 账户/持仓/贷款/音乐/新闻/结算状态机
+│   │           ├── TradeCard.tsx         # 时间线头卡 + 账户 + 下单 + 持仓/历史/战报
+│   │           ├── NewsPanel.tsx / ForexDialogs.tsx
 │   └── NotFoundPage/
-├── hooks/               # 自定义 Hooks（useExchangeRates / useGoldMarket 等）
+├── hooks/               # 自定义 Hooks（useExchangeRates / useGoldMarket / useFxRealRates）
 └── lib/                 # 工具函数（cn()、fetch-timeout.ts 统一请求超时等）
 
 public/                  # 静态资源（favicon、图片等，Vite 原样拷贝）

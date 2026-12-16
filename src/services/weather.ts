@@ -310,13 +310,18 @@ export async function fetchRealWeather(
   url.searchParams.set('timezone', 'auto');
   url.searchParams.set('forecast_days', '5');
 
-  const res = await fetch(url.toString(), { signal: withTimeout(signal) });
-  if (!res.ok) {
-    throw new Error(`Open-Meteo 请求失败: ${res.status} ${res.statusText}`);
-  }
-
-  const payload = (await res.json()) as OpenMeteoWeatherPayload;
-  const aqi = await fetchAirQuality(coords, signal);
+  // 天气与 AQI 互不依赖，并行请求，避免 AQI 慢/超时把整张天气卡拖到十几秒
+  const fetchWeatherPayload = async (): Promise<OpenMeteoWeatherPayload> => {
+    const res = await fetch(url.toString(), { signal: withTimeout(signal) });
+    if (!res.ok) {
+      throw new Error(`Open-Meteo 请求失败: ${res.status} ${res.statusText}`);
+    }
+    return (await res.json()) as OpenMeteoWeatherPayload;
+  };
+  const [payload, aqi] = await Promise.all([
+    fetchWeatherPayload(),
+    fetchAirQuality(coords, signal),
+  ]);
   throwIfAborted(signal);
   return parseRealWeatherResponse(city, payload, aqi);
 }

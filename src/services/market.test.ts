@@ -59,7 +59,12 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 function localToday(): string {
-  const d = new Date();
+  return localDateDaysAgo(0);
+}
+
+function localDateDaysAgo(daysAgo: number): string {
+  const now = new Date();
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo);
   const pad = (n: number) => n.toString().padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
@@ -106,7 +111,7 @@ describe('market service', () => {
     expect(url.pathname).toContain(`@${localToday()}`);
   });
 
-  it('快照当天的按日端点尚未归档（404）时回退 @latest', async () => {
+  it('快照当天按日端点尚未归档（404）时向前回看昨天的固定日期端点，不请求滚动的 @latest', async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(jsonResponse({ error: 'not found' }, 404))
       .mockResolvedValueOnce(jsonResponse(ratesPayload));
@@ -115,10 +120,30 @@ describe('market service', () => {
 
     const calls = vi.mocked(fetch).mock.calls;
     expect(calls).toHaveLength(2);
-    expect(String(calls[0][0])).toContain(`@${localToday()}`);
-    expect(String(calls[1][0])).toContain('@latest');
+    expect(String(calls[0][0])).toContain(`@${localDateDaysAgo(0)}`);
+    expect(String(calls[1][0])).toContain(`@${localDateDaysAgo(1)}`);
+    expect(calls.some(([input]) => String(input).includes('@latest'))).toBe(false);
     expect(snapshot.date).toBe('2026-12-13');
     expect(snapshot.rates.usd).toBeCloseTo(1 / 0.1497, 10);
+  });
+
+  it('回看窗口内（今天起 4 个按日端点）全部不可用时才回退 @latest', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse({ error: 'not found' }, 404))
+      .mockResolvedValueOnce(jsonResponse({ error: 'not found' }, 404))
+      .mockResolvedValueOnce(jsonResponse({ error: 'not found' }, 404))
+      .mockResolvedValueOnce(jsonResponse({ error: 'not found' }, 404))
+      .mockResolvedValueOnce(jsonResponse(ratesPayload));
+
+    const snapshot = await fetchRealRatesSnapshot();
+
+    const calls = vi.mocked(fetch).mock.calls;
+    expect(calls).toHaveLength(5);
+    for (let daysAgo = 0; daysAgo <= 3; daysAgo++) {
+      expect(String(calls[daysAgo][0])).toContain(`@${localDateDaysAgo(daysAgo)}`);
+    }
+    expect(String(calls[4][0])).toContain('@latest');
+    expect(snapshot.source).toBe('real');
   });
 
   it('快照当天端点网络异常（连接中断）时仍回退 @latest，不直接降级 mock', async () => {

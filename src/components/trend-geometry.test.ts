@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildAreaPath,
   buildSmoothLinePath,
+  buildStraightLinePath,
   buildTrendPoints,
   findNearestIndex,
 } from './trend-geometry';
@@ -37,6 +38,19 @@ describe('trend-geometry', () => {
     const area = buildAreaPath(points, 60);
     expect(area.startsWith(line)).toBe(true);
     expect(area.endsWith('L 0 60 Z')).toBe(true);
+  });
+
+  it('直连折线不做平滑：逐点 L 连接，area 同样逐点闭合', () => {
+    const points = buildTrendPoints([10, 20, 15], 60);
+    const straight = buildStraightLinePath(points);
+    expect(straight).toBe('M 0 60 L 50 4 L 100 32');
+    expect(straight).not.toContain(' C ');
+
+    const area = buildAreaPath(points, 60, false);
+    expect(area.startsWith(straight)).toBe(true);
+    expect(area.endsWith('L 0 60 Z')).toBe(true);
+    expect(buildStraightLinePath([])).toBe('');
+    expect(buildStraightLinePath(buildTrendPoints([10], 60))).toBe('M 50 32');
   });
 
   it('按横向比例定位最近采样点并做边界钳制', () => {

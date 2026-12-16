@@ -40,9 +40,17 @@ export default function ExchangeSection() {
     snapshot,
     customRate,
     historyData,
+    historyStatus,
     popularRates,
     missingDates,
   } = useExchangeRates(historyDays, refreshKey);
+  const isRealSource = snapshot?.source === 'real';
+  const historyReady = customRate.historyReady;
+  const historyPointCount = historyData.length;
+  const historyRange = historyPointCount >= 2
+    ? `${historyData[0].date.slice(5)} ~ ${historyData[historyPointCount - 1].date.slice(5)}`
+    : '';
+  const historyPendingText = historyStatus === 'error' ? '历史暂缺' : '历史加载中';
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -169,22 +177,27 @@ export default function ExchangeSection() {
                     </span>
                     <span
                       className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${
-                        isUp
-                          ? 'bg-rose-500/15 text-rose-600'
-                          : isDown
-                            ? 'bg-emerald-500/15 text-emerald-600'
-                            : 'bg-muted text-muted-foreground'
+                        !historyReady
+                          ? 'bg-muted text-muted-foreground'
+                          : isUp
+                            ? 'bg-rose-500/15 text-rose-600'
+                            : isDown
+                              ? 'bg-emerald-500/15 text-emerald-600'
+                              : 'bg-muted text-muted-foreground'
                       }`}
                     >
-                      {isUp ? (
+                      {!historyReady ? (
+                        <Minus className="size-3" />
+                      ) : isUp ? (
                         <TrendingUp className="size-3" />
                       ) : isDown ? (
                         <TrendingDown className="size-3" />
                       ) : (
                         <Minus className="size-3" />
                       )}
-                      {isUp ? '+' : ''}
-                      {customRate.changePercent.toFixed(2)}% · 近{historyDays}日
+                      {historyReady
+                        ? `${isUp ? '+' : ''}${customRate.changePercent.toFixed(2)}% · 近${historyDays}日`
+                        : `近${historyDays}日 ${historyPendingText}`}
                     </span>
                   </div>
 
@@ -199,38 +212,84 @@ export default function ExchangeSection() {
                     </span>
                   </div>
                   <div className="mt-1 text-xs text-muted-foreground">
-                    近{historyDays}日涨跌额: {customRate.change > 0 ? '+' : ''}
-                    {customRate.change.toFixed(rateDecimals(customRate.rate))}
+                    {historyReady ? (
+                      <>
+                        近{historyDays}日涨跌额: {customRate.change > 0 ? '+' : ''}
+                        {customRate.change.toFixed(rateDecimals(customRate.rate))}
+                      </>
+                    ) : (
+                      <>近{historyDays}日涨跌额: {historyStatus === 'error' ? '--（真实历史暂缺）' : '--（真实历史加载中）'}</>
+                    )}
                   </div>
 
                   {/* 走势小图 */}
                   <div className="mt-3 -mx-1">
                     <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs text-muted-foreground">价格走势</span>
+                      <span className="text-xs text-muted-foreground">
+                        价格走势
+                        {isRealSource && historyReady && (
+                          <span className="ml-1 text-[10px] text-muted-foreground/80">
+                            · {historyPointCount} 个交易日（{historyRange}）
+                          </span>
+                        )}
+                        {!isRealSource && (
+                          <span className="ml-1 text-[10px] text-muted-foreground/80">
+                            · 模拟 {historyPointCount} 日
+                          </span>
+                        )}
+                      </span>
                       <div className="flex gap-1">
                         <button
                           onClick={() => setHistoryDays(7)}
+                          aria-pressed={historyDays === 7}
                           className={`text-[10px] px-2 py-0.5 rounded transition-colors ${
                             historyDays === 7
                               ? 'bg-white text-foreground shadow-sm ring-1 ring-inset ring-white/70'
                               : 'text-muted-foreground hover:bg-muted/50'
                           }`}
                         >
-                          7天
+                          近7日
                         </button>
                         <button
                           onClick={() => setHistoryDays(30)}
+                          aria-pressed={historyDays === 30}
                           className={`text-[10px] px-2 py-0.5 rounded transition-colors ${
                             historyDays === 30
                               ? 'bg-white text-foreground shadow-sm ring-1 ring-inset ring-white/70'
                               : 'text-muted-foreground hover:bg-muted/50'
                           }`}
                         >
-                          30天
+                          近30日
                         </button>
                       </div>
                     </div>
-                    <MiniTrendChart data={historyData} color={trendColor} height={64} trend={isUp ? 'up' : isDown ? 'down' : 'flat'} />
+                    {isRealSource && !historyReady ? (
+                      <div
+                        role="status"
+                        className={`flex h-16 items-center justify-center rounded-lg text-[11px] text-muted-foreground ${
+                          historyStatus === 'error' ? 'bg-muted/30' : 'bg-muted/40 animate-pulse'
+                        }`}
+                      >
+                        {historyStatus === 'error'
+                          ? '真实历史拉取失败，暂不展示走势（不回退模拟曲线）'
+                          : '真实历史走势加载中…'}
+                      </div>
+                    ) : (
+                      <MiniTrendChart
+                        data={historyData}
+                        color={trendColor}
+                        height={64}
+                        trend={isUp ? 'up' : isDown ? 'down' : 'flat'}
+                        // 真实历史：逐点直连 + 显示采样点，避免把稀疏交易日平滑成假趋势
+                        smooth={!isRealSource}
+                        showPoints={isRealSource}
+                        ariaLabel={
+                          isRealSource
+                            ? `${baseCurrency}/${targetCurrency} 近${historyDays}日 ${historyPointCount} 个交易日汇率走势`
+                            : `${baseCurrency}/${targetCurrency} 模拟汇率走势`
+                        }
+                      />
+                    )}
                   </div>
                 </div>
 
@@ -289,7 +348,10 @@ export default function ExchangeSection() {
                 {/* 常用货币对列表 */}
                 <div>
                   <div className="text-sm font-medium text-muted-foreground mb-2">
-                    常用货币对<span className="ml-1 text-xs font-normal">（近{historyDays}日涨跌）</span>
+                    常用货币对
+                    <span className="ml-1 text-xs font-normal">
+                      （{isRealSource && historyStatus !== 'ready' ? `近${historyDays}日历史${historyPendingText}` : `近${historyDays}日涨跌`}）
+                    </span>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                     {popularRates.map((rate, i) => {
@@ -328,15 +390,21 @@ export default function ExchangeSection() {
                                     : 'text-emerald-600'
                               }`}
                             >
-                              {up ? (
-                                <TrendingUp className="size-3" />
-                              ) : flat ? (
-                                <Minus className="size-3" />
-                              ) : (
-                                <TrendingDown className="size-3" />
-                              )}
-                              {up ? '+' : ''}
-                              {rate.changePercent.toFixed(2)}%
+                              {rate.historyReady === false ? (
+                              <span className="text-muted-foreground">涨跌{historyPendingText}</span>
+                            ) : (
+                              <>
+                                {up ? (
+                                  <TrendingUp className="size-3" />
+                                ) : flat ? (
+                                  <Minus className="size-3" />
+                                ) : (
+                                  <TrendingDown className="size-3" />
+                                )}
+                                {up ? '+' : ''}
+                                {rate.changePercent.toFixed(2)}%
+                              </>
+                            )}
                             </div>
                           </div>
                         </motion.button>
@@ -361,7 +429,9 @@ export default function ExchangeSection() {
                     )}
                   </div>
                   <div className="ml-auto text-right">
-                    更新于 {customRate.updatedAt}
+                    {isRealSource
+                      ? `数据日期 ${customRate.updatedAt} · 来源 currency-api，通常滞后 1–2 天`
+                      : `更新于 ${customRate.updatedAt}`}
                   </div>
                 </div>
               </motion.div>

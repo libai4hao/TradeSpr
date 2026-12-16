@@ -83,6 +83,46 @@ describe('useGoldMarket', () => {
     expect(vi.mocked(getGoldData)).toHaveBeenCalledWith(expect.anything(), 0);
   });
 
+  it('真实源历史拉取中：historyStatus=loading，涨跌为 0 占位（不得当作真实涨跌展示），就绪后才转为 ready', async () => {
+    vi.mocked(getGoldData).mockResolvedValue(realSnapshot());
+    let resolveHistory!: (value: { points: Array<{ date: string; price: number }>; missingDates: string[] }) => void;
+    vi.mocked(fetchRealGoldHistory).mockReturnValue(new Promise((resolve) => {
+      resolveHistory = resolve;
+    }));
+
+    const { result } = renderHook(() => useGoldMarket(0));
+
+    await waitFor(() => expect(result.current.snapshot?.source).toBe('real'));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.historyStatus).toBe('loading');
+    expect(result.current.spotHistory).toEqual([]);
+    expect(result.current.goldPrices[0].changePercent).toBe(0);
+
+    resolveHistory({
+      points: [
+        { date: '2026-11-16', price: 3000 },
+        { date: '2026-12-15', price: 3300 },
+      ],
+      missingDates: [],
+    });
+
+    await waitFor(() => expect(result.current.historyStatus).toBe('ready'));
+    expect(result.current.goldPrices[0].changePercent).toBe(10);
+  });
+
+  it('真实源历史拉取失败：historyStatus=error，清空历史且不残留 0.00% 的已就绪假象', async () => {
+    vi.mocked(getGoldData).mockResolvedValue(realSnapshot());
+    vi.mocked(fetchRealGoldHistory).mockRejectedValue(new Error('network down'));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const { result } = renderHook(() => useGoldMarket(0));
+
+    await waitFor(() => expect(result.current.historyStatus).toBe('error'));
+    expect(result.current.spotHistory).toEqual([]);
+    expect(result.current.missingDates).toEqual([]);
+    expect(result.current.goldPrices[0].changePercent).toBe(0);
+  });
+
   it('降级 mock：保留 mock 自带涨跌，清空此前真实历史与缺失日期且不再拉取历史', async () => {
     vi.mocked(getGoldData)
       .mockResolvedValueOnce(realSnapshot())

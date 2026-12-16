@@ -99,6 +99,67 @@ describe('useExchangeRates', () => {
     expect(result.current.customRate.rate).toBeCloseTo(1 / 6.68, 4);
   });
 
+  it('真实源历史未就绪：不回退 mock 历史，historyStatus=loading、historyReady=false、走势为空', async () => {
+    vi.mocked(getRatesData).mockResolvedValue(realSnapshot());
+    let resolveHistory!: (value: { days: MarketRateDay[]; missingDates: string[] }) => void;
+    vi.mocked(fetchRealRateHistoryMatrix).mockReturnValue(new Promise((resolve) => {
+      resolveHistory = resolve;
+    }));
+
+    const { result } = renderHook(() => useExchangeRates(7, 0));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.historyStatus).toBe('loading'));
+    expect(result.current.customRate.historyReady).toBe(false);
+    expect(result.current.customRate.rate).toBeCloseTo(6.68, 4);
+    // 不再用 mock 历史伪造涨跌
+    expect(result.current.customRate.change).toBe(0);
+    expect(result.current.customRate.trend).toBe('flat');
+    expect(result.current.historyData).toEqual([]);
+    expect(result.current.popularRates[1].historyReady).toBe(false);
+    expect(result.current.popularRates[1].change).toBe(0);
+
+    resolveHistory({ days: historyDays, missingDates: [] });
+
+    await waitFor(() => expect(result.current.historyStatus).toBe('ready'));
+    await waitFor(() => expect(result.current.customRate.historyReady).toBe(true));
+    expect(result.current.historyData).toHaveLength(2);
+    expect(result.current.customRate.change).toBeCloseTo(0.18, 4);
+    expect(result.current.popularRates[1].historyReady).toBe(true);
+  });
+
+  it('真实源历史拉取失败：historyStatus=error，走势为空且不伪造涨跌', async () => {
+    vi.mocked(getRatesData).mockResolvedValue(realSnapshot());
+    vi.mocked(fetchRealRateHistoryMatrix).mockRejectedValue(new Error('network down'));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const { result } = renderHook(() => useExchangeRates(7, 0));
+
+    await waitFor(() => expect(result.current.historyStatus).toBe('error'));
+    expect(result.current.historyData).toEqual([]);
+    expect(result.current.customRate.historyReady).toBe(false);
+    expect(result.current.customRate.change).toBe(0);
+    expect(result.current.popularRates[0].historyReady).toBe(false);
+  });
+
+  it('换到 30 天窗口会重新拉取历史（按钮改变数据窗口而非复用旧数据）', async () => {
+    vi.mocked(getRatesData).mockResolvedValue(realSnapshot());
+    vi.mocked(fetchRealRateHistoryMatrix).mockResolvedValue({ days: historyDays, missingDates: [] });
+
+    const { result, rerender } = renderHook(
+      ({ days }) => useExchangeRates(days, 0),
+      { initialProps: { days: 7 } },
+    );
+    await waitFor(() => expect(result.current.historyStatus).toBe('ready'));
+    expect(fetchRealRateHistoryMatrix).toHaveBeenCalledWith(7, expect.anything(), '2026-12-15');
+
+    rerender({ days: 30 });
+
+    await waitFor(() =>
+      expect(fetchRealRateHistoryMatrix).toHaveBeenCalledWith(30, expect.anything(), '2026-12-15'),
+    );
+  });
+
   it('降级 mock 时不拉取真实历史，并清空已有逐日快照', async () => {
     vi.mocked(getRatesData)
       .mockResolvedValueOnce(realSnapshot())

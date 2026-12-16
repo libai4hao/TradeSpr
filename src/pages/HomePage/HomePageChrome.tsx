@@ -7,8 +7,48 @@ import {
   SITE_TAGLINE,
   SITE_VERSION,
 } from '@/config/site';
-import { formatSimDate, formatSimTime } from './home-time';
+import { formatSimTime, formatSimDate } from './home-time';
 import { TABS, type TabId } from './home-tabs';
+import { getWeatherConfig } from '@/config/weather';
+import { getMarketConfig } from '@/config/market';
+
+/**
+ * 顶栏状态语义：只描述「当前 Tab」的真实节奏，不再用一盏灯笼统显示「行情日更」。
+ * - 天气：按天气配置的刷新间隔
+ * - 汇率：按行情配置的刷新间隔（useExchangeRates 定时自动刷新）
+ * - 黄金：数据源按日归档，日更
+ * - FX 模拟：展示模拟运行状态
+ */
+function getHeaderStatus(
+  activeTab: TabId,
+  simStarted: boolean,
+  isRunning: boolean,
+): { text: string; dotClass: string; pulse: boolean } {
+  if (activeTab === 'forex') {
+    if (simStarted && isRunning) {
+      return { text: '模拟运行中', dotClass: 'bg-emerald-500', pulse: true };
+    }
+    if (simStarted) {
+      return { text: '模拟已暂停', dotClass: 'bg-amber-400', pulse: false };
+    }
+    return { text: 'FX 模拟 · 待启动', dotClass: 'bg-muted-foreground/40', pulse: false };
+  }
+  if (activeTab === 'weather') {
+    return {
+      text: `天气 · 每 ${getWeatherConfig().refreshIntervalMinutes} 分钟刷新`,
+      dotClass: 'bg-muted-foreground/40',
+      pulse: false,
+    };
+  }
+  if (activeTab === 'exchange') {
+    return {
+      text: `汇率 · 每 ${getMarketConfig().refreshIntervalMinutes} 分钟刷新`,
+      dotClass: 'bg-muted-foreground/40',
+      pulse: false,
+    };
+  }
+  return { text: '金价 · 日更', dotClass: 'bg-muted-foreground/40', pulse: false };
+}
 
 /** 顶栏时钟：独立组件，避免每秒重渲染整棵页面树 */
 function LiveClock() {
@@ -42,6 +82,7 @@ export function SiteHeader({
   simStarted,
   isRunning,
 }: SiteHeaderProps) {
+  const headerStatus = getHeaderStatus(activeTab, simStarted, isRunning);
   return (
     <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/80 backdrop-blur-xl">
       <div className="max-w-5xl xl:max-w-7xl 2xl:max-w-[1440px] mx-auto px-3 sm:px-4 md:px-6 flex h-14 md:h-16 items-center gap-2 sm:gap-3 md:gap-5">
@@ -119,13 +160,12 @@ export function SiteHeader({
           <span className="h-8 w-px bg-border/60" />
           <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <span
-              className={`size-1.5 rounded-full ${
-                simStarted && isRunning
-                  ? 'bg-emerald-500 animate-pulse'
-                  : 'bg-muted-foreground/40'
+              aria-hidden="true"
+              className={`size-1.5 rounded-full ${headerStatus.dotClass} ${
+                headerStatus.pulse ? 'animate-pulse' : ''
               }`}
             />
-            {simStarted && isRunning ? '模拟运行中' : '行情日更'}
+            {headerStatus.text}
           </span>
         </div>
       </div>

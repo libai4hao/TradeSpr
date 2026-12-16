@@ -20,9 +20,28 @@ import {
   type IGoldPrice,
 } from '@/data/gold';
 
-function GoldCard({ price, index, historyData }: { price: IGoldPrice; index: number; historyData: Array<{ date: string; value: number }> }) {
-  const isUp = price.change > 0;
-  const isDown = price.change < 0;
+type GoldHistoryState = 'ready' | 'loading' | 'error';
+
+const HISTORY_PENDING_TEXT: Record<Exclude<GoldHistoryState, 'ready'>, string> = {
+  loading: '30日 历史加载中',
+  error: '30日 历史暂缺',
+};
+
+function GoldCard({
+  price,
+  index,
+  historyData,
+  historyState,
+}: {
+  price: IGoldPrice;
+  index: number;
+  historyData: Array<{ date: string; value: number }>;
+  historyState: GoldHistoryState;
+}) {
+  // 真实源历史未就绪（加载中/失败）时，价格可以展示，但涨跌与走势必须明确置为「待定」而非 0.00%
+  const historyReady = historyState === 'ready';
+  const isUp = historyReady && price.change > 0;
+  const isDown = historyReady && price.change < 0;
   const TrendIcon = isUp ? TrendingUp : isDown ? TrendingDown : Minus;
   const trendColor = isUp ? '#e11d48' : isDown ? '#059669' : '#94a3b8'; // 涨红跌绿，持平中性
   // 真实源不提供 OHLC（NaN）：整行隐藏，不留一排 "--"
@@ -59,16 +78,24 @@ function GoldCard({ price, index, historyData }: { price: IGoldPrice; index: num
         </div>
         <div
           className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${
-            isUp
-              ? 'bg-rose-500/10 text-rose-600'
-              : isDown
-                ? 'bg-emerald-500/10 text-emerald-600'
-                : 'bg-muted text-muted-foreground'
+            !historyReady
+              ? 'bg-muted text-muted-foreground'
+              : isUp
+                ? 'bg-rose-500/10 text-rose-600'
+                : isDown
+                  ? 'bg-emerald-500/10 text-emerald-600'
+                  : 'bg-muted text-muted-foreground'
           }`}
         >
           <TrendIcon className="size-3" />
-          30日 {isUp ? '+' : ''}
-          {price.changePercent.toFixed(2)}%
+          {historyReady ? (
+            <>
+              30日 {isUp ? '+' : ''}
+              {price.changePercent.toFixed(2)}%
+            </>
+          ) : (
+            HISTORY_PENDING_TEXT[historyState]
+          )}
         </div>
       </div>
 
@@ -80,31 +107,54 @@ function GoldCard({ price, index, historyData }: { price: IGoldPrice; index: num
             className="text-4xl font-bold leading-none tracking-tight"
           />
         </div>
-        <div
-          className={`text-sm mt-1 tabular-nums ${
-            isUp
-              ? 'text-rose-600'
-              : isDown
-                ? 'text-emerald-600'
-                : 'text-muted-foreground'
-          }`}
-        >
-          {isUp ? (
-            <ArrowUp className="size-3 inline mr-0.5" />
-          ) : isDown ? (
-            <ArrowDown className="size-3 inline mr-0.5" />
-          ) : (
-            <Minus className="size-3 inline mr-0.5" />
-          )}
-          <span className="text-xs text-muted-foreground mr-1">30日区间</span>
-          {price.change > 0 ? '+' : ''}
-          {price.change.toFixed(2)}
-        </div>
+        {historyReady ? (
+          <div
+            className={`text-sm mt-1 tabular-nums ${
+              isUp
+                ? 'text-rose-600'
+                : isDown
+                  ? 'text-emerald-600'
+                  : 'text-muted-foreground'
+            }`}
+          >
+            {isUp ? (
+              <ArrowUp className="size-3 inline mr-0.5" />
+            ) : isDown ? (
+              <ArrowDown className="size-3 inline mr-0.5" />
+            ) : (
+              <Minus className="size-3 inline mr-0.5" />
+            )}
+            <span className="text-xs text-muted-foreground mr-1">30日区间</span>
+            {price.change > 0 ? '+' : ''}
+            {price.change.toFixed(2)}
+          </div>
+        ) : (
+          <div className="text-xs mt-1 text-muted-foreground">
+            30日区间{' '}
+            {historyState === 'loading' ? '待真实历史加载完成后计算' : '暂缺真实历史，未展示涨跌'}
+          </div>
+        )}
       </div>
 
-      {/* 迷你走势图 */}
+      {/* 迷你走势图：真实源历史未就绪时不画任何替代曲线 */}
       <div className="-mx-2 mb-3">
-        <MiniTrendChart data={historyData} color={trendColor} height={50} trend={isUp ? 'up' : isDown ? 'down' : 'flat'} />
+        {historyState === 'ready' ? (
+          <MiniTrendChart data={historyData} color={trendColor} height={50} trend={isUp ? 'up' : isDown ? 'down' : 'flat'} />
+        ) : historyState === 'loading' ? (
+          <div
+            role="status"
+            className="flex h-[50px] items-center justify-center rounded-lg bg-muted/40 text-[11px] text-muted-foreground animate-pulse"
+          >
+            真实历史走势加载中…
+          </div>
+        ) : (
+          <div
+            role="status"
+            className="flex h-[50px] items-center justify-center rounded-lg bg-muted/30 text-[11px] text-muted-foreground"
+          >
+            真实历史走势暂不可用
+          </div>
+        )}
       </div>
 
       {hasOhlc && (
@@ -136,7 +186,13 @@ function GoldCard({ price, index, historyData }: { price: IGoldPrice; index: num
 export default function GoldSection() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
-  const { loading, snapshot, spotHistory, missingDates, goldPrices } = useGoldMarket(refreshKey);
+  const { loading, snapshot, spotHistory, missingDates, historyStatus, goldPrices } = useGoldMarket(refreshKey);
+  const historyState: GoldHistoryState =
+    snapshot?.source === 'mock' || historyStatus === 'ready'
+      ? 'ready'
+      : historyStatus === 'error'
+        ? 'error'
+        : 'loading';
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -227,7 +283,7 @@ export default function GoldSection() {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                   {goldPrices.map((price, i) => {
                     // 真实源：现货卡用真实历史，国内品类按现货走势等比缩放；mock 源沿用 mock 历史
-                    const realSpot = snapshot?.source === 'real' && spotHistory.length >= 2;
+                    const realSpot = snapshot?.source === 'real' && historyState === 'ready' && spotHistory.length >= 2;
                     const scale = realSpot && spotHistory[0].price > 0
                       ? price.price / spotHistory.at(-1)!.price
                       : 1;
@@ -243,6 +299,7 @@ export default function GoldSection() {
                         price={price}
                         index={i}
                         historyData={historyData}
+                        historyState={historyState}
                       />
                     );
                   })}
@@ -255,7 +312,13 @@ export default function GoldSection() {
                         当前展示模拟数据（真实数据源不可用或已配置为模拟源）
                       </div>
                     )}
-                    {missingDates.length > 0 && (
+                    {snapshot?.source === 'real' && historyState === 'loading' && (
+                      <div>30 日真实历史加载中，涨跌与走势暂不展示</div>
+                    )}
+                    {snapshot?.source === 'real' && historyState === 'error' && (
+                      <div className="text-amber-700">30 日真实历史拉取失败，涨跌与走势暂缺</div>
+                    )}
+                    {historyState === 'ready' && missingDates.length > 0 && (
                       <div>
                         历史数据缺失 {missingDates.length} 天（
                         {missingDates.slice(0, 3).join('、')}

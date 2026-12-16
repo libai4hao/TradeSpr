@@ -40,13 +40,21 @@ export function buildSmoothLinePath(points: TrendPoint[]): string {
   return d;
 }
 
-/** 闭合面积路径：折线路径延伸到基线后闭合。 */
-export function buildAreaPath(points: TrendPoint[], height: number): string {
+/** 折线路径：不做任何平滑，逐点直连，避免把稀疏采样点的噪音画成「丝滑趋势」。 */
+export function buildStraightLinePath(points: TrendPoint[]): string {
+  if (points.length === 0) return '';
+  return points
+    .map((p, index) => `${index === 0 ? 'M' : 'L'} ${p.x} ${p.y}`)
+    .join(' ');
+}
+
+/** 闭合面积路径：折线路径延伸到基线后闭合。smooth=false 时使用不做平滑的折线。 */
+export function buildAreaPath(points: TrendPoint[], height: number, smooth = true): string {
   if (points.length === 0) return '';
   if (points.length === 1) {
     return `M ${points[0].x} ${height} L ${points[0].x} ${points[0].y} L ${points[0].x} ${height} Z`;
   }
-  const line = buildSmoothLinePath(points);
+  const line = smooth ? buildSmoothLinePath(points) : buildStraightLinePath(points);
   const first = points[0];
   const last = points[points.length - 1];
   return `${line} L ${last.x} ${height} L ${first.x} ${height} Z`;

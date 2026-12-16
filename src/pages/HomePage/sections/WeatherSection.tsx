@@ -84,7 +84,7 @@ export default function WeatherSection({
   city,
   onCityChange,
   onWeatherDataChange,
-  defaultExpanded = false,
+  defaultExpanded = true,
   onLocate,
   locating = false,
   isLocated = false,

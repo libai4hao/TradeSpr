@@ -10,6 +10,8 @@ export interface IExchangeRate {
   changePercent: number;
   trend: 'up' | 'down' | 'flat';
   updatedAt: string;
+  /** 涨跌所依据的历史是否已就绪；false 时 change/changePercent 只是占位，UI 不得当作真实涨跌展示 */
+  historyReady?: boolean;
 }
 
 export interface IRateHistoryPoint {

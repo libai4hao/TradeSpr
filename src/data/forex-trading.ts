@@ -134,10 +134,10 @@ export const TIMELINES: ITimeline[] = [
     musicId: 'ambient',
     musicMoodText: '进入当前时间线 · 此时一段宁静的氛围音乐缓缓响起',
     news: [
-      { id: 'cur-1', timelineId: 'current', dayOffset: 3, headline: '美联储维持利率不变，符合市场预期', summary: '美联储决议维持联邦基金利率区间不变，市场解读为鸽派，美元指数小幅走弱。', impact: 'bearish', source: '美联社' },
-      { id: 'cur-2', timelineId: 'current', dayOffset: 15, headline: '非农就业数据超预期', summary: '上月新增非农就业人数远超预期，市场对降息预期降温，美元走强。', impact: 'bullish', source: '路透社' },
-      { id: 'cur-3', timelineId: 'current', dayOffset: 30, headline: '通胀数据温和回落', summary: '核心 CPI 同比继续放缓，市场押注年内仍有降息空间。', impact: 'neutral', source: '彭博' },
-      { id: 'cur-4', timelineId: 'current', dayOffset: 60, headline: '地缘局势缓和，风险偏好回升', summary: '地缘政治紧张局势出现缓和迹象，避险货币回落，商品货币走强。', impact: 'bullish', source: '华尔街日报' },
+      { id: 'cur-1', timelineId: 'current', dayOffset: 1, headline: '美联储维持利率不变，符合市场预期', summary: '美联储决议维持联邦基金利率区间不变，市场解读为鸽派，美元指数小幅走弱。', impact: 'bearish', source: '美联社' },
+      { id: 'cur-2', timelineId: 'current', dayOffset: 3, headline: '非农就业数据超预期', summary: '上月新增非农就业人数远超预期，市场对降息预期降温，美元走强。', impact: 'bullish', source: '路透社' },
+      { id: 'cur-3', timelineId: 'current', dayOffset: 5, headline: '通胀数据温和回落', summary: '核心 CPI 同比继续放缓，市场押注年内仍有降息空间。', impact: 'neutral', source: '彭博' },
+      { id: 'cur-4', timelineId: 'current', dayOffset: 6, headline: '地缘局势缓和，风险偏好回升', summary: '地缘政治紧张局势出现缓和迹象，避险货币回落，商品货币走强。', impact: 'bullish', source: '华尔街日报' },
     ],
   },
   {
@@ -214,6 +214,57 @@ export const TIMELINES: ITimeline[] = [
       { id: 'post-3', timelineId: 'post-covid', dayOffset: 250, headline: '美联储加速 Taper，美元指数走强', summary: '美联储宣布将缩债速度翻倍，点阵图显示 2022 年加息三次，美元创一年新高，黄金承压。', impact: 'bullish', source: '美联储官网' },
       { id: 'post-4', timelineId: 'post-covid', dayOffset: 365, headline: '俄乌冲突爆发，全球市场剧烈震荡', summary: '俄乌地缘冲突骤然升级，能源价格暴涨，欧洲货币暴跌，避险资金涌入美元和日元。', impact: 'bearish', source: '路透社' },
       { id: 'post-5', timelineId: 'post-covid', dayOffset: 500, headline: '美联储连续加息 75bp，创近 30 年最大幅度', summary: '为压制四十年一遇的高通胀，美联储连续两次加息 75bp，美元指数突破 110，创二十年新高。', impact: 'bullish', source: '彭博' },
+    ],
+  },
+  {
+    id: 'year-2006',
+    name: '2006 加息尾声',
+    description: '2006 美联储加息周期见顶，美元先强后弱',
+    startYear: 2006,
+    volatility: 1.2,
+    trendBias: -0.2,
+    regime: 'ranging',
+    durationDays: 365,
+    musicId: 'ambient',
+    musicMoodText: '进入 2006 时间线 · 一段宁静的氛围音乐缓缓响起',
+    news: [
+      { id: 'y06-1', timelineId: 'year-2006', dayOffset: 0, headline: '美联储连续加息，联邦基金利率升至 4.5%', summary: '美联储延续渐进加息路径，市场预期利率将继续上行，美元获得支撑。', impact: 'bullish', source: '美联储官网' },
+      { id: 'y06-2', timelineId: 'year-2006', dayOffset: 219, headline: '美联储暂停加息，利率停在 5.25%', summary: '连续 17 次加息后美联储首次按兵不动，市场转向押注降息，美元走弱。', impact: 'bearish', source: '路透社' },
+      { id: 'y06-3', timelineId: 'year-2006', dayOffset: 334, headline: '欧元兑美元升破 1.33，美元全年走弱', summary: '美国经济增速放缓叠加降息预期升温，欧元兑美元自年初 1.20 附近升至 1.33 上方。', impact: 'neutral', source: '彭博' },
+    ],
+  },
+  {
+    id: 'year-2010',
+    name: '2010 欧债危机',
+    description: '2010 希腊主权债务危机爆发，欧元大幅波动',
+    startYear: 2010,
+    volatility: 2,
+    trendBias: -0.2,
+    regime: 'volatile',
+    durationDays: 365,
+    musicId: 'piano',
+    musicMoodText: '进入 2010 时间线 · 一段沉稳的钢琴背景音乐响起',
+    news: [
+      { id: 'y10-1', timelineId: 'year-2010', dayOffset: 0, headline: '希腊主权债务危机发酵，欧元承压', summary: '希腊财政赤字远超欧盟上限，市场担忧债务危机蔓延至欧元区边缘国家，欧元兑美元持续走低。', impact: 'bearish', source: '路透社' },
+      { id: 'y10-2', timelineId: 'year-2010', dayOffset: 126, headline: '欧盟与 IMF 达成 7500 亿欧元救助机制', summary: '欧盟联合 IMF 推出史上最大规模救助基金，市场情绪短暂企稳，欧元自四年低位反弹。', impact: 'bullish', source: '欧央行' },
+      { id: 'y10-3', timelineId: 'year-2010', dayOffset: 308, headline: '美联储启动 QE2，美元再度走弱', summary: '美联储宣布购买 6000 亿美元长期国债，美元指数承压回落，欧元兑美元反弹至 1.33 上方。', impact: 'bearish', source: '美联储官网' },
+    ],
+  },
+  {
+    id: 'year-2012',
+    name: '2012 欧债转折',
+    description: '2012 欧债危机走向高潮，德拉吉一句话扭转市场',
+    startYear: 2012,
+    volatility: 2,
+    trendBias: 0.1,
+    regime: 'volatile',
+    durationDays: 365,
+    musicId: 'lofi',
+    musicMoodText: '进入 2012 时间线 · 一段慵懒的 Lo-Fi 背景音乐缓缓流淌',
+    news: [
+      { id: 'y12-1', timelineId: 'year-2012', dayOffset: 0, headline: '欧债危机蔓延至西班牙，欧元兑美元跌至 1.26 附近', summary: '西班牙国债收益率飙升，市场担忧欧元区解体风险，欧元承压下行。', impact: 'bearish', source: '华尔街日报' },
+      { id: 'y12-2', timelineId: 'year-2012', dayOffset: 207, headline: '德拉吉：不惜一切代价维护欧元', summary: '欧央行行长德拉吉公开表态将采取一切必要措施捍卫欧元，市场情绪逆转，欧元大幅反弹。', impact: 'bullish', source: '欧央行' },
+      { id: 'y12-3', timelineId: 'year-2012', dayOffset: 256, headline: '美联储推出无限量 QE3', summary: '美联储宣布每月购买 400 亿美元 MBS 且不设上限，美元走弱，风险资产普涨。', impact: 'bearish', source: '美联储官网' },
     ],
   },
 ];
@@ -447,6 +498,43 @@ export function getPriceAtTime(
   return +price.toFixed(decimals);
 }
 
+/** 从「1 单位货币兑 CNY」的汇率表换算货币对的真实交叉汇率（如 EUR/USD = eur / usd） */
+export function getRealRateForPair(
+  pair: IForexPair,
+  rates: Record<string, number> | null | undefined,
+): number | null {
+  if (!rates) return null;
+  const base = rates[pair.base] ?? rates[pair.base.toLowerCase()];
+  const quote = rates[pair.quote] ?? rates[pair.quote.toLowerCase()];
+  if (!base || !quote || base <= 0 || quote <= 0) return null;
+  return base / quote;
+}
+
+/**
+ * 计算模拟价格；current 时间线传入真实交叉汇率时，用真实汇率作为锚点替换该年的模拟基准价
+ * （保留随机游走的相对偏移），历史时间线不做锚定。
+ */
+export function getPriceAtTimeAnchored(
+  pair: IForexPair,
+  simTime: Date,
+  timeline: ITimeline,
+  realRate?: number | null,
+): number {
+  const simulated = getPriceAtTime(pair, simTime, timeline);
+  if (
+    timeline.id !== 'current' ||
+    realRate == null ||
+    !Number.isFinite(realRate) ||
+    realRate <= 0
+  ) {
+    return simulated;
+  }
+  const refBase = getBasePriceForYear(pair, getContinuousYear(new Date()));
+  if (!(refBase > 0)) return simulated;
+  const decimals = pair.pip >= 0.01 ? 2 : 4;
+  return +(simulated * (realRate / refBase)).toFixed(decimals);
+}
+
 /**
  * 生成价格序列（用于迷你走势图）
  */
@@ -455,12 +543,13 @@ export function generatePriceSeriesTimeline(
   days: number,
   simTime: Date,
   timeline: ITimeline,
+  realRate?: number | null,
 ): Array<{ date: string; value: number }> {
   const series: Array<{ date: string; value: number }> = [];
 
   for (let i = days - 1; i >= 0; i--) {
     const d = new Date(simTime.getTime() - i * 86400000);
-    const price = getPriceAtTime(pair, d, timeline);
+    const price = getPriceAtTimeAnchored(pair, d, timeline, realRate);
     series.push({
       date: `${d.getMonth() + 1}/${d.getDate()}`,
       value: price,

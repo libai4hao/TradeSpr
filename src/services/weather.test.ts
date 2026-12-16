@@ -146,16 +146,46 @@ describe('weather service', () => {
     expect(result.forecast[0].date).toBe(`${pad(today.getMonth() + 1)}/${pad(today.getDate())}`);
   });
 
-  it('真实请求失败时降级为 mock', async () => {
+  it('真实请求失败时降级为 mock（天气与 AQI 并行发起，两个请求均失败）', async () => {
     vi.mocked(fetch).mockRejectedValue(new Error('network unavailable'));
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     const result = await getWeatherData('上海', 3);
 
-    expect(fetch).toHaveBeenCalledTimes(1);
+    // 天气与 AQI 并行请求：第一次 fetch 同步发起后立即发起第二个，不再串行等待 AQI
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const urls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
+    expect(urls.some((u) => u.includes('api.open-meteo.com/v1/forecast'))).toBe(true);
+    expect(urls.some((u) => u.includes('air-quality-api.open-meteo.com'))).toBe(true);
     expect(result.source).toBe('mock');
     expect(result.weather.city).toBe('上海');
     expect(result.weather.id).toBe('上海-3');
+  });
+
+  it('天气与 AQI 并行发起：AQI 未返回时天气请求已同时发出', async () => {
+    const fetchMock = vi.mocked(fetch);
+    const requested: string[] = [];
+    let releaseAqi: (() => void) | null = null;
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      requested.push(url);
+      if (url.includes('air-quality')) {
+        return new Promise<Response>((resolve) => {
+          releaseAqi = () => resolve(new Response(JSON.stringify({ current: { us_aqi: 42 } }), { status: 200 }));
+        });
+      }
+      return Promise.resolve(new Response(JSON.stringify(weatherPayload), { status: 200 }));
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const promise = getWeatherData('上海', 0);
+    // 在 AQI 尚未返回时，天气请求已经发出（串行实现下此时只有 forecast 一次请求）
+    await vi.waitFor(() => expect(requested.length).toBe(2));
+    expect(requested[0]).toContain('api.open-meteo.com/v1/forecast');
+    expect(requested[1]).toContain('air-quality-api.open-meteo.com');
+    releaseAqi!();
+    const result = await promise;
+    expect(result.weather.aqi).toBe(42);
   });
 
   it('请求真实当前与预报字段，AQI 接口失败时仅将 AQI 置空', async () => {

@@ -8,6 +8,8 @@ import {
   generateReport,
   getInitialAccount,
   getPriceAtTime,
+  getPriceAtTimeAnchored,
+  getRealRateForPair,
   type IClosedTrade,
   type IForexPair,
 } from './forex-trading';
@@ -233,5 +235,56 @@ describe('getInitialAccount', () => {
     expect(account.debt).toBe(0);
     expect(account.balance).toBe(5000);
     expect(account.equity).toBe(5000);
+  });
+});
+
+describe('真实汇率锚点', () => {
+  const rates = {
+    usd: 6.7008,
+    eur: 7.215,
+    jpy: 0.041419,
+    gbp: 8.6082,
+    hkd: 0.8553,
+    cny: 1,
+    aud: 4.3148,
+    cad: 4.6484,
+  };
+
+  it('由「1 单位货币兑 CNY」汇率表换算货币对交叉汇率', () => {
+    expect(getRealRateForPair(eurUsd, rates)).toBeCloseTo(7.215 / 6.7008, 8);
+    expect(getRealRateForPair(usdJpy, rates)).toBeCloseTo(6.7008 / 0.041419, 6);
+    expect(getRealRateForPair(eurUsd, { usd: 6.7 })).toBeNull();
+    expect(getRealRateForPair(eurUsd, null)).toBeNull();
+  });
+
+  it('current 时间线以真实汇率为锚：现时价格贴近真实交叉汇率', () => {
+    const current = TIMELINES.find((t) => t.id === 'current')!;
+    const realRate = 1.0767;
+    const now = new Date();
+    const anchored = getPriceAtTimeAnchored(eurUsd, now, current, realRate);
+    const unanchored = getPriceAtTime(eurUsd, now, current);
+
+    // 锚定后应显著更接近真实汇率（随机游走偏移只保留相对比例，不会停在 1.0856 常量上）
+    expect(Math.abs(anchored - realRate)).toBeLessThan(0.05);
+    expect(Math.abs(anchored - realRate)).toBeLessThan(Math.abs(unanchored - realRate) + 0.05);
+  });
+
+  it('历史时间线不锚定真实汇率，保持模拟基准', () => {
+    const historical = TIMELINES.find((t) => t.id === 'fx-warrior')!;
+    const t = new Date('2008-06-01T00:00:00Z');
+
+    expect(getPriceAtTimeAnchored(eurUsd, t, historical, 1.0767)).toBe(
+      getPriceAtTime(eurUsd, t, historical),
+    );
+  });
+
+  it('generatePriceSeriesTimeline 透传真实汇率锚点', () => {
+    const current = TIMELINES.find((t) => t.id === 'current')!;
+    const simTime = new Date();
+    const series = generatePriceSeriesTimeline(eurUsd, 5, simTime, current, 1.0767);
+
+    expect(series.at(-1)?.value).toBe(
+      getPriceAtTimeAnchored(eurUsd, simTime, current, 1.0767),
+    );
   });
 });
