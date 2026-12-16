@@ -17,6 +17,16 @@ export interface IRateHistoryPoint {
   rate: number;
 }
 
+/** 小汇率（如 JPY/CNY ≈ 0.0414）保留 6 位小数，避免 4 位舍入吃掉涨跌幅；其余保持 4 位 */
+export function rateDecimals(value: number): number {
+  const abs = Math.abs(value);
+  return abs > 0 && abs < 0.1 ? 6 : 4;
+}
+
+export function roundRate(value: number): number {
+  return +value.toFixed(rateDecimals(value));
+}
+
 const CURRENCY_NAMES: Record<string, string> = {
   USD: '美元',
   EUR: '欧元',
@@ -104,9 +114,9 @@ export function generateMockExchangeRate(
     baseCurrency,
     targetCurrency,
     pair: `${baseName}/${targetName}`,
-    rate: +rate.toFixed(4),
-    change: +change.toFixed(4),
-    changePercent: +Math.abs(changePercent).toFixed(2),
+    rate: roundRate(rate),
+    change: roundRate(change),
+    changePercent: +changePercent.toFixed(2),
     trend,
     updatedAt: formatTime(new Date()),
   };
@@ -136,14 +146,14 @@ export function generateMockRateHistory(
     rate = rate * (1 + dayChange);
     points.push({
       date: formatDate(d),
-      rate: +rate.toFixed(4),
+      rate: roundRate(rate),
     });
   }
 
   if (currentRate !== undefined && Number.isFinite(currentRate) && rate !== 0) {
     const scale = currentRate / rate;
     for (const point of points) {
-      point.rate = +(point.rate * scale).toFixed(4);
+      point.rate = roundRate(point.rate * scale);
     }
   }
 

@@ -7,6 +7,7 @@ import {
 } from '@/services/market';
 import {
   generateMockRateHistory,
+  roundRate,
   type IExchangeRate,
 } from '@/data/exchange';
 
@@ -49,7 +50,7 @@ export function historyForPair(
   const targetKey = targetCurrency.toLowerCase() as keyof MarketRatesSnapshot['rates'];
   return days
     .filter(({ rates }) => rates[baseKey] > 0 && rates[targetKey] > 0)
-    .map(({ date, rates }) => ({ date, rate: +(rates[baseKey] / rates[targetKey]).toFixed(4) }));
+    .map(({ date, rates }) => ({ date, rate: roundRate(rates[baseKey] / rates[targetKey]) }));
 }
 
 /** 由快照换算任意货币对；涨跌以历史首尾为基准 */
@@ -67,14 +68,14 @@ export function deriveRate(
 
   const first = history[0]?.rate;
   const last = history.at(-1)?.rate;
-  const change = first !== undefined && last !== undefined ? +(last - first).toFixed(4) : 0;
+  const change = first !== undefined && last !== undefined ? roundRate(last - first) : 0;
   const changePercent =
     first !== undefined && first > 0 ? +(((last ?? first) - first) / first * 100).toFixed(2) : 0;
   const trend: 'up' | 'down' | 'flat' =
     change > 0 ? 'up' : change < 0 ? 'down' : 'flat';
 
   return {
-    rate: +rate.toFixed(4),
+    rate: roundRate(rate),
     change,
     changePercent,
     trend,
@@ -125,7 +126,7 @@ export function useExchangeRates(historyDays: number, refreshKey: number) {
     const requestId = ++requestIdRef.current;
     const controller = new AbortController();
 
-    void fetchRealRateHistoryMatrix(historyDays, controller.signal)
+    void fetchRealRateHistoryMatrix(historyDays, controller.signal, snapshot.date)
       .then((days) => {
         if (requestId !== requestIdRef.current || controller.signal.aborted) return;
         setRateDays(days);
@@ -156,8 +157,19 @@ export function useExchangeRates(historyDays: number, refreshKey: number) {
         updatedAt: '加载中…',
       };
     }
-    return deriveRate(snapshot, selectedHistory, baseCurrency, targetCurrency);
-  }, [snapshot, selectedHistory, baseCurrency, targetCurrency]);
+    // 真实历史未就绪/拉取失败、或快照本身降级 mock 时，用锚定当前汇率的模拟历史推导涨跌，
+    // 与下方的模拟走势图口径一致，避免涨跌静默归零。
+    const effectiveHistory = selectedHistory.length >= 2
+      ? selectedHistory
+      : generateMockRateHistory(
+          baseCurrency,
+          targetCurrency,
+          historyDays,
+          refreshKey,
+          deriveRate(snapshot, [], baseCurrency, targetCurrency).rate || undefined,
+        );
+    return deriveRate(snapshot, effectiveHistory, baseCurrency, targetCurrency);
+  }, [snapshot, selectedHistory, baseCurrency, targetCurrency, historyDays, refreshKey]);
 
   const historyData = useMemo(() => {
     if (selectedHistory.length >= 2) {
@@ -174,7 +186,11 @@ export function useExchangeRates(historyDays: number, refreshKey: number) {
       const pairLabel = `${CURRENCIES.find((c) => c.code === p.base)?.name ?? p.base}/${CURRENCIES.find((c) => c.code === p.target)?.name ?? p.target}`;
       if (snapshot) {
         const pairHistory = historyForPair(rateDays, p.base, p.target);
-        const derived = deriveRate(snapshot, pairHistory, p.base, p.target);
+        const currentRate = deriveRate(snapshot, [], p.base, p.target).rate;
+        const effectiveHistory = pairHistory.length >= 2
+          ? pairHistory
+          : generateMockRateHistory(p.base, p.target, historyDays, refreshKey, currentRate || undefined);
+        const derived = deriveRate(snapshot, effectiveHistory, p.base, p.target);
         return {
           id: `pop-${i}`,
           baseCurrency: p.base,
@@ -199,7 +215,7 @@ export function useExchangeRates(historyDays: number, refreshKey: number) {
         updatedAt: '',
       };
     });
-  }, [snapshot, rateDays]);
+  }, [snapshot, rateDays, historyDays, refreshKey]);
 
   const swapCurrencies = () => {
     const temp = baseCurrency;

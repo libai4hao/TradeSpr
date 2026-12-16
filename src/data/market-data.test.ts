@@ -18,6 +18,23 @@ describe('exchange mock data', () => {
 
     expect(history.at(-1)?.rate).toBe(current.rate);
   });
+
+  it('changePercent 与 trend 符号一致（下跌不为正）', () => {
+    let seenDown = false;
+    for (let refreshKey = 0; refreshKey < 50; refreshKey++) {
+      const rate = generateMockExchangeRate('USD', 'CNY', refreshKey);
+      if (rate.trend === 'down') {
+        seenDown = true;
+        expect(rate.change).toBeLessThan(0);
+        expect(rate.changePercent).toBeLessThan(0);
+      }
+      if (rate.trend === 'up') {
+        expect(rate.change).toBeGreaterThan(0);
+        expect(rate.changePercent).toBeGreaterThan(0);
+      }
+    }
+    expect(seenDown).toBe(true);
+  });
 });
 
 describe('gold mock data', () => {

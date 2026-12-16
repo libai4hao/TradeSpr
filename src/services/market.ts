@@ -7,6 +7,7 @@
  */
 import {
   generateMockExchangeRate,
+  roundRate,
 } from '@/data/exchange';
 import {
   generateMockGoldPrices,
@@ -31,6 +32,8 @@ export interface MarketRatesSnapshot {
 /** 黄金四品类快照 */
 export interface MarketGoldSnapshot {
   prices: IGoldPrice[];
+  /** 数据日期（YYYY-MM-DD，真实源来自 API，mock 源为本地当天） */
+  date: string;
   source: 'mock' | 'real';
   fetchedAt: Date;
 }
@@ -69,16 +72,52 @@ function currencyApiUrl(date: 'latest' | string, currency: string): string {
   return `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api${tag}/v1/currencies/${currency}.json`;
 }
 
+/** 本地日期 YYYY-MM-DD（避免 toISOString 在 UTC+8 凌晨偏移到前一天） */
+function formatLocalDate(d: Date): string {
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function todayStr(): string {
+  return formatLocalDate(new Date());
+}
+
+function isDateString(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+/** 生成以 endDate 结尾（含）的连续 days 个日期；按 UTC 纯日历运算，不受本地时区影响 */
+function dateStringsEndingAt(endDate: string, days: number): string[] {
+  const [y, m, d] = endDate.split('-').map(Number);
+  const base = Date.UTC(y, m - 1, d);
+  const dates: string[] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    dates.push(new Date(base - i * 86400000).toISOString().slice(0, 10));
+  }
+  return dates;
+}
+
+/** 快照优先取本地当天的按日端点（比 @latest 更新），当天尚未归档（非 2xx）时回退 @latest */
+async function fetchCurrencySnapshotPayload(
+  currency: string,
+  label: string,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  throwIfAborted(signal);
+  const todayRes = await fetch(currencyApiUrl(todayStr(), currency), { signal });
+  if (todayRes.ok) return todayRes.json();
+  const latestRes = await fetch(currencyApiUrl('latest', currency), { signal });
+  throwIfFailed(latestRes, label);
+  return latestRes.json();
+}
+
 /**
  * 拉取真实汇率快照。
  * currency-api 的 `cny.{code}` 语义是「1 CNY 可兑换多少 code」，
  * 这里统一取倒数折算为「1 单位 code 兑多少 CNY」，任意货币对 = rates[base] / rates[target]。
  */
 export async function fetchRealRatesSnapshot(signal?: AbortSignal): Promise<MarketRatesSnapshot> {
-  throwIfAborted(signal);
-  const res = await fetch(currencyApiUrl('latest', 'cny'), { signal });
-  throwIfFailed(res, 'currency-api');
-  const payload = (await res.json()) as {
+  const payload = (await fetchCurrencySnapshotPayload('cny', 'currency-api', signal)) as {
     date?: unknown;
     cny?: Record<string, unknown>;
   };
@@ -98,7 +137,7 @@ export async function fetchRealRatesSnapshot(signal?: AbortSignal): Promise<Mark
 
   return {
     rates: snapshot,
-    date: typeof payload.date === 'string' ? payload.date : new Date().toISOString().slice(0, 10),
+    date: typeof payload.date === 'string' ? payload.date : todayStr(),
     source: 'real',
     fetchedAt: new Date(),
   };
@@ -135,10 +174,10 @@ async function fetchRealRateOnDate(date: string, signal?: AbortSignal): Promise<
 export async function fetchRealGoldSnapshot(
   signal?: AbortSignal,
 ): Promise<MarketGoldSnapshot> {
-  throwIfAborted(signal);
-  const res = await fetch(currencyApiUrl('latest', 'xau'), { signal });
-  throwIfFailed(res, 'currency-api gold');
-  const payload = (await res.json()) as { date?: unknown; xau?: Record<string, unknown> };
+  const payload = (await fetchCurrencySnapshotPayload('xau', 'currency-api gold', signal)) as {
+    date?: unknown;
+    xau?: Record<string, unknown>;
+  };
   if (!payload.xau) {
     throw new Error('currency-api 响应缺少 xau 数据');
   }
@@ -155,6 +194,8 @@ export async function fetchRealGoldSnapshot(
   const cnyPerGram = cnyPerOz / TROY_OUNCE_GRAMS;
   const spotPrice = usdPerOz;
 
+  const date = isDateString(payload.date) ? payload.date : todayStr();
+
   const prices: IGoldPrice[] = [
     {
       id: 'gold-real-spot',
@@ -167,7 +208,7 @@ export async function fetchRealGoldSnapshot(
       high: Number.NaN,
       low: Number.NaN,
       open: Number.NaN,
-      updateTime: typeof payload.date === 'string' ? payload.date : formatNow(),
+      updateTime: date,
     },
   ];
 
@@ -183,34 +224,24 @@ export async function fetchRealGoldSnapshot(
       high: Number.NaN,
       low: Number.NaN,
       open: Number.NaN,
-      updateTime: typeof payload.date === 'string' ? payload.date : formatNow(),
+      updateTime: date,
     });
   }
 
-  return { prices, source: 'real', fetchedAt: new Date() };
-}
-
-function formatNow(): string {
-  const pad = (n: number) => n.toString().padStart(2, '0');
-  const d = new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return { prices, date, source: 'real', fetchedAt: new Date() };
 }
 
 /**
  * 拉取黄金历史走势（USD/oz，最多回看 days 天）。
+ * endDate 默认本地当天；调用方传快照日期可保证历史尾点与现价同口径。
  * currency-api 的历史端点按天回退；某天缺失（CDN 未归档）则跳过该天。
  */
 export async function fetchRealGoldHistory(
   days: number,
   signal?: AbortSignal,
+  endDate?: string,
 ): Promise<Array<{ date: string; price: number }>> {
-  const dates: string[] = [];
-  const today = new Date();
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(today.getDate() - i);
-    dates.push(d.toISOString().slice(0, 10));
-  }
+  const dates = dateStringsEndingAt(isDateString(endDate) ? endDate : todayStr(), days);
 
   const results = await Promise.all(
     dates.map(async (date) => {
@@ -252,14 +283,9 @@ export interface MarketRateDay {
 export async function fetchRealRateHistoryMatrix(
   days: number,
   signal?: AbortSignal,
+  endDate?: string,
 ): Promise<MarketRateDay[]> {
-  const dates: string[] = [];
-  const today = new Date();
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(today.getDate() - i);
-    dates.push(d.toISOString().slice(0, 10));
-  }
+  const dates = dateStringsEndingAt(isDateString(endDate) ? endDate : todayStr(), days);
 
   const results = await Promise.all(
     dates.map(async (date) => {
@@ -283,13 +309,14 @@ export async function fetchRealRateHistory(
   targetCurrency: string,
   days: number,
   signal?: AbortSignal,
+  endDate?: string,
 ): Promise<Array<{ date: string; rate: number }>> {
-  const matrix = await fetchRealRateHistoryMatrix(days, signal);
+  const matrix = await fetchRealRateHistoryMatrix(days, signal, endDate);
   const baseKey = baseCurrency.toLowerCase() as CurrencyCode;
   const targetKey = targetCurrency.toLowerCase() as CurrencyCode;
   const points = matrix
     .filter(({ rates }) => rates[baseKey] > 0 && rates[targetKey] > 0)
-    .map(({ date, rates }) => ({ date, rate: +(rates[baseKey] / rates[targetKey]).toFixed(4) }));
+    .map(({ date, rates }) => ({ date, rate: roundRate(rates[baseKey] / rates[targetKey]) }));
   if (points.length < 2) {
     throw new Error('currency-api 汇率历史数据不足');
   }
@@ -315,14 +342,14 @@ export async function getRatesData(signal?: AbortSignal): Promise<MarketRatesSna
 export async function getGoldData(signal?: AbortSignal): Promise<MarketGoldSnapshot> {
   const cfg = getMarketConfig();
   if (cfg.source === 'mock') {
-    return { prices: generateMockGoldPrices(0), source: 'mock', fetchedAt: new Date() };
+    return { prices: generateMockGoldPrices(0), date: todayStr(), source: 'mock', fetchedAt: new Date() };
   }
   try {
     return await fetchRealGoldSnapshot(signal);
   } catch (error) {
     if (signal?.aborted) throw error;
     console.warn('[MarketService] 真实金价获取失败，降级为 mock', error);
-    return { prices: generateMockGoldPrices(0), source: 'mock', fetchedAt: new Date() };
+    return { prices: generateMockGoldPrices(0), date: todayStr(), source: 'mock', fetchedAt: new Date() };
   }
 }
 
@@ -336,8 +363,4 @@ function mockRatesSnapshot(): Record<CurrencyCode, number> {
     out[code] = 1 / mock.rate;
   }
   return out;
-}
-
-function todayStr(): string {
-  return new Date().toISOString().slice(0, 10);
 }

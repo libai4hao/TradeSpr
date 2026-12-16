@@ -36,6 +36,8 @@ const WEATHER_ICONS: Record<IWeather['condition'], typeof Sun> = {
   阴: Cloud,
   小雨: CloudRain,
   中雨: CloudRain,
+  大雨: CloudRain,
+  阵雨: CloudRain,
   雷阵雨: CloudLightning,
   雪: Snowflake,
   雾: CloudFog,
@@ -48,6 +50,8 @@ const WEATHER_TONES: Record<IWeather['condition'], string> = {
   阴: 'from-slate-300/30 via-slate-200/10 to-transparent',
   小雨: 'from-sky-400/25 via-cyan-300/10 to-transparent',
   中雨: 'from-sky-500/25 via-cyan-400/10 to-transparent',
+  大雨: 'from-sky-600/30 via-blue-400/10 to-transparent',
+  阵雨: 'from-sky-400/25 via-cyan-300/10 to-transparent',
   雷阵雨: 'from-indigo-400/30 via-sky-400/10 to-transparent',
   雪: 'from-slate-200/50 via-white/25 to-transparent',
   雾: 'from-slate-300/35 via-slate-200/10 to-transparent',
@@ -501,7 +505,7 @@ export default function WeatherSection({
 
 function ForecastDay({ day, index }: { day: IWeatherForecast; index: number }) {
   const Icon = WEATHER_ICONS[day.condition] ?? Sun;
-  const isRainy = ['小雨', '中雨', '雷阵雨'].includes(day.condition);
+  const isRainy = ['小雨', '中雨', '大雨', '阵雨', '雷阵雨'].includes(day.condition);
 
   return (
     <motion.div

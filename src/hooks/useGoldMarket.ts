@@ -45,7 +45,7 @@ export function useGoldMarket(refreshKey: number) {
     const requestId = ++requestIdRef.current;
     const controller = new AbortController();
 
-    void fetchRealGoldHistory(30, controller.signal)
+    void fetchRealGoldHistory(30, controller.signal, snapshot.date)
       .then((points) => {
         if (requestId !== requestIdRef.current || controller.signal.aborted) return;
         setSpotHistory(points);
@@ -66,9 +66,12 @@ export function useGoldMarket(refreshKey: number) {
       const last = spotHistory.at(-1)?.price ?? snapshot.prices[0].price;
       const changePercent =
         first !== undefined && first > 0 ? +(((last - first) / first) * 100).toFixed(2) : 0;
+      // 涨跌幅以首日为基准、现价按同比例换算：change = 现价 - 现价 / (1 + pct) = 现价 × (last - first) / last
+      const changeRatio =
+        first !== undefined && first > 0 && last > 0 ? (last - first) / last : 0;
       return snapshot.prices.map((p) => ({
         ...p,
-        change: +((p.price * changePercent) / 100).toFixed(2),
+        change: +(p.price * changeRatio).toFixed(2),
         changePercent,
       }));
     }

@@ -94,6 +94,24 @@ describe('weather service', () => {
     expect(result.weather.aqiLevel).toBeNull();
   });
 
+  it('WMO 天气代码映射：55/65/82 为大雨，80/81 为阵雨', () => {
+    const parseCondition = (code: number) =>
+      parseRealWeatherResponse(
+        '上海',
+        {
+          current: { ...(weatherPayload.current ?? {}), weather_code: code },
+          daily: weatherPayload.daily,
+        },
+        null,
+      ).weather.condition;
+
+    expect(parseCondition(55)).toBe('大雨');
+    expect(parseCondition(65)).toBe('大雨');
+    expect(parseCondition(80)).toBe('阵雨');
+    expect(parseCondition(81)).toBe('阵雨');
+    expect(parseCondition(82)).toBe('大雨');
+  });
+
   it('mock source 直接返回模拟数据且不发起 fetch', async () => {
     vi.mocked(getWeatherConfig).mockReturnValue({
       source: 'mock',
@@ -107,6 +125,21 @@ describe('weather service', () => {
     expect(result.weather.city).toBe('上海');
     expect(result.weather.id).toBe('上海-7');
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('mock 预报窗口与真实源一致：今天起连续 5 天', async () => {
+    vi.mocked(getWeatherConfig).mockReturnValue({
+      source: 'mock',
+      apiUrl: '',
+      refreshIntervalMinutes: 30,
+    });
+    const today = new Date();
+    const pad = (n: number) => n.toString().padStart(2, '0');
+
+    const result = await getWeatherData('上海', 0);
+
+    expect(result.forecast).toHaveLength(5);
+    expect(result.forecast[0].date).toBe(`${pad(today.getMonth() + 1)}/${pad(today.getDate())}`);
   });
 
   it('真实请求失败时降级为 mock', async () => {

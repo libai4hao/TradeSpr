@@ -26,7 +26,7 @@ const latestRates = {
 };
 
 const historyDays: MarketRateDay[] = [
-  { date: '2026-12-14', rates: { ...latestRates, usd: 6.5, eur: 6.8 } },
+  { date: '2026-12-14', rates: { ...latestRates, usd: 6.5, eur: 6.8, jpy: 0.0418 } },
   { date: '2026-12-15', rates: latestRates },
 ];
 
@@ -56,6 +56,7 @@ describe('useExchangeRates', () => {
     const { result } = renderHook(() => useExchangeRates(7, 0));
 
     await waitFor(() => expect(result.current.customRate.rate).toBeCloseTo(6.68, 4));
+    await waitFor(() => expect(result.current.popularRates[1].change).toBeCloseTo(0.4, 4));
 
     expect(result.current.loading).toBe(false);
     expect(result.current.historyData).toHaveLength(2);
@@ -71,6 +72,12 @@ describe('useExchangeRates', () => {
     // 若错用选中对(USD/CNY)的历史，这里会得到 0.18
     expect(eurCny?.change).toBeCloseTo(0.4, 4);
     expect(eurCny?.changePercent).toBeCloseTo(5.88, 2);
+
+    // 小汇率（JPY/CNY ≈ 0.0414）须保留足够精度，不能因 4 位小数舍入把涨跌吃掉
+    const jpyCny = result.current.popularRates.find((r) => r.baseCurrency === 'JPY' && r.targetCurrency === 'CNY');
+    expect(jpyCny?.rate).toBeCloseTo(0.0414, 6);
+    expect(jpyCny?.change).toBeCloseTo(-0.0004, 6);
+    expect(jpyCny?.changePercent).toBeCloseTo(-0.96, 2);
   });
 
   it('交换货币后汇率取倒数（USD/CNY ↔ CNY/USD）', async () => {
@@ -108,7 +115,13 @@ describe('useExchangeRates', () => {
 
     await waitFor(() => expect(result.current.snapshot?.source).toBe('mock'));
     expect(fetchRealRateHistoryMatrix).toHaveBeenCalledTimes(1);
-    expect(result.current.customRate.change).toBe(0);
     expect(result.current.customRate.rate).toBeCloseTo(6.68, 4);
+    // 降级 mock 后仍应展示模拟涨跌（不再静默归零）
+    expect(result.current.customRate.change).not.toBe(0);
+    expect(result.current.customRate.trend).not.toBe('flat');
+    expect(result.current.historyData).toHaveLength(7);
+    const usdCny = result.current.popularRates[0];
+    expect(usdCny.change).not.toBe(0);
+    expect(usdCny.trend).not.toBe('flat');
   });
 });

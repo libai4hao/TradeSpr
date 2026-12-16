@@ -33,7 +33,8 @@ function makePrices(price: number, changePercent: number): IGoldPrice[] {
 
 function realSnapshot(): MarketGoldSnapshot {
   return {
-    prices: makePrices(3000, 0),
+    prices: makePrices(3300, 0),
+    date: '2026-12-15',
     source: 'real',
     fetchedAt: new Date('2026-12-15T08:00:00Z'),
   };
@@ -42,6 +43,7 @@ function realSnapshot(): MarketGoldSnapshot {
 function mockSnapshot(): MarketGoldSnapshot {
   return {
     prices: makePrices(2000, 5),
+    date: '2026-12-16',
     source: 'mock',
     fetchedAt: new Date('2026-12-16T08:00:00Z'),
   };
@@ -72,7 +74,8 @@ describe('useGoldMarket', () => {
     expect(result.current.spotHistory).toHaveLength(2);
     expect(result.current.goldPrices[0].change).toBeCloseTo(300, 2);
     expect(result.current.goldPrices[1].changePercent).toBe(10);
-    expect(result.current.goldPrices[1].change).toBeCloseTo(+((3000 - 0.1) * 0.1).toFixed(2), 2);
+    expect(result.current.goldPrices[1].change).toBeCloseTo(+((3300 - 0.1) * (300 / 3300)).toFixed(2), 2);
+    expect(vi.mocked(fetchRealGoldHistory)).toHaveBeenCalledWith(30, expect.anything(), '2026-12-15');
   });
 
   it('降级 mock：保留 mock 自带涨跌，清空此前真实历史且不再拉取历史', async () => {

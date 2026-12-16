@@ -45,6 +45,12 @@ function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status });
 }
 
+function localToday(): string {
+  const d = new Date();
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 describe('market service', () => {
   beforeEach(() => {
     vi.mocked(getMarketConfig).mockReturnValue({
@@ -73,7 +79,22 @@ describe('market service', () => {
 
     const url = new URL(String(vi.mocked(fetch).mock.calls[0][0]));
     expect(url.pathname).toContain('/v1/currencies/cny.json');
-    expect(url.pathname).toContain('@latest');
+    expect(url.pathname).toContain(`@${localToday()}`);
+  });
+
+  it('快照当天的按日端点尚未归档（404）时回退 @latest', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse({ error: 'not found' }, 404))
+      .mockResolvedValueOnce(jsonResponse(ratesPayload));
+
+    const snapshot = await fetchRealRatesSnapshot();
+
+    const calls = vi.mocked(fetch).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(String(calls[0][0])).toContain(`@${localToday()}`);
+    expect(String(calls[1][0])).toContain('@latest');
+    expect(snapshot.date).toBe('2026-12-13');
+    expect(snapshot.rates.usd).toBeCloseTo(1 / 0.1497, 10);
   });
 
   it('任意货币对 = rates[base] / rates[target]（USD/CNY ≈ 6.68、EUR/USD ≈ 1.0785）', async () => {
@@ -123,27 +144,35 @@ describe('market service', () => {
     expect(Number.isNaN(spot.low)).toBe(true);
   });
 
-  it('黄金历史：xau.usd 直接作为 USD/oz（不再取倒数）', async () => {
+  it('黄金历史：xau.usd 直接作为 USD/oz（不再取倒数），日期以 endDate 收尾', async () => {
     vi.mocked(fetch).mockImplementation(async () => jsonResponse(xauPayload));
 
-    const points = await fetchRealGoldHistory(2);
+    const points = await fetchRealGoldHistory(2, undefined, '2026-12-12');
 
     expect(points).toHaveLength(2);
     expect(points[0].price).toBeCloseTo(3713.65, 2);
     expect(points[0].price).toBeGreaterThan(1000);
+    const urls = vi.mocked(fetch).mock.calls.map(([u]) => String(u));
+    expect(urls[0]).toContain('@2026-12-11');
+    expect(urls[1]).toContain('@2026-12-12');
   });
 
-  it('汇率历史：逐日归一化后按 base/target 换算（USD/CNY ≈ 6.68）', async () => {
+  it('汇率历史：逐日归一化后按 base/target 换算（USD/CNY ≈ 6.68），日期以 endDate 收尾', async () => {
     vi.mocked(fetch).mockImplementation(async () => jsonResponse(ratesPayload));
 
-    const matrix = await fetchRealRateHistoryMatrix(2);
-    const points = await fetchRealRateHistory('USD', 'CNY', 2);
+    const matrix = await fetchRealRateHistoryMatrix(2, undefined, '2026-12-15');
+    const points = await fetchRealRateHistory('USD', 'CNY', 2, undefined, '2026-12-15');
 
     expect(matrix).toHaveLength(2);
     expect(matrix[0].rates.usd).toBeCloseTo(6.68, 2);
     expect(points).toHaveLength(2);
     expect(points[0].rate).toBeCloseTo(6.68, 2);
     expect(points[0].rate).toBeGreaterThan(1);
+    expect(matrix[0].date).toBe('2026-12-14');
+    expect(matrix[1].date).toBe('2026-12-15');
+    const urls = vi.mocked(fetch).mock.calls.map(([u]) => String(u));
+    expect(urls.some((u) => u.includes('@2026-12-14'))).toBe(true);
+    expect(urls.some((u) => u.includes('@2026-12-15'))).toBe(true);
   });
 
   it('mock source 直接返回模拟数据且不发起 fetch', async () => {

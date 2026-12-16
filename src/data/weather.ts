@@ -10,6 +10,8 @@ export interface IWeather {
     | '阴'
     | '小雨'
     | '中雨'
+    | '大雨'
+    | '阵雨'
     | '雷阵雨'
     | '雪'
     | '雾';
@@ -42,6 +44,8 @@ const CONDITIONS: IWeather['condition'][] = [
   '阴',
   '小雨',
   '中雨',
+  '大雨',
+  '阵雨',
   '雷阵雨',
   '雾',
 ];
@@ -127,10 +131,10 @@ export function generateMockWeather(city: string, refreshKey: number = 0): IMock
     updateTime: formatTime(new Date()),
   };
 
-  // 未来 5 天预报
+  // 未来 5 天预报（含今天，与真实源 forecast_days=5 的日期窗口一致）
   const forecast: IWeatherForecast[] = [];
   const today = new Date();
-  for (let i = 1; i <= 5; i++) {
+  for (let i = 0; i < 5; i++) {
     const d = new Date(today);
     d.setDate(today.getDate() + i);
     const daySeed = seed + i * 7919;

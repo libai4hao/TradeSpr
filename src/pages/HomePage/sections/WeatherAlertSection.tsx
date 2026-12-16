@@ -44,7 +44,7 @@ function generateAlerts(weather: IWeather): WeatherAlert[] {
   const { condition, temperature, humidity, windSpeed, feelsLike, aqi, aqiLevel } = weather;
 
   // 降雨提醒
-  const rainyConditions: IWeather['condition'][] = ['小雨', '中雨', '雷阵雨'];
+  const rainyConditions: IWeather['condition'][] = ['小雨', '中雨', '大雨', '阵雨', '雷阵雨'];
   if (rainyConditions.includes(condition)) {
     alerts.push({
       id: 'rain',

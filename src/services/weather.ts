@@ -40,7 +40,7 @@ async function geocodeCity(
 
   const url = new URL('https://geocoding-api.open-meteo.com/v1/search');
   url.searchParams.set('name', city);
-  url.searchParams.set('count', '1');
+  url.searchParams.set('count', '8');
   url.searchParams.set('language', 'zh');
   url.searchParams.set('format', 'json');
 
@@ -49,9 +49,12 @@ async function geocodeCity(
     throw new Error(`Open-Meteo 地理编码请求失败: ${res.status} ${res.statusText}`);
   }
   const payload = (await res.json()) as {
-    results?: Array<{ latitude?: unknown; longitude?: unknown }>;
+    results?: Array<{ latitude?: unknown; longitude?: unknown; country_code?: unknown }>;
   };
-  const first = payload.results?.[0];
+  const results = Array.isArray(payload.results) ? payload.results : [];
+  // 中文城市名优先匹配中国境内结果，降低重名城市误匹配；其他语言仍取首个结果
+  const preferChina = /[\u4e00-\u9fff]/.test(city);
+  const first = (preferChina ? results.find((r) => r.country_code === 'CN') : undefined) ?? results[0];
   const lat = typeof first?.latitude === 'number' && Number.isFinite(first.latitude)
     ? first.latitude
     : null;
@@ -74,17 +77,17 @@ const WMO_MAP: Record<number, string> = {
   48: '雾',
   51: '小雨',
   53: '中雨',
-  55: '中雨',
+  55: '大雨',
   61: '小雨',
   63: '中雨',
-  65: '中雨',
+  65: '大雨',
   71: '雪',
   73: '雪',
   75: '雪',
   77: '雪',
-  80: '小雨',
-  81: '中雨',
-  82: '雷阵雨',
+  80: '阵雨',
+  81: '阵雨',
+  82: '大雨',
   85: '雪',
   86: '雪',
   95: '雷阵雨',

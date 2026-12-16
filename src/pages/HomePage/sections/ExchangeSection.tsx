@@ -22,6 +22,7 @@ import AnimatedNumber from '@/components/AnimatedNumber';
 import MiniTrendChart from '@/components/MiniTrendChart';
 import { ExchangeSkeleton } from '@/components/Skeleton';
 import { CURRENCIES, useExchangeRates } from '@/hooks/useExchangeRates';
+import { rateDecimals } from '@/data/exchange';
 
 export default function ExchangeSection() {
   const [refreshKey, setRefreshKey] = useState(0);
@@ -189,16 +190,16 @@ export default function ExchangeSection() {
                   <div className="flex items-baseline gap-2">
                     <AnimatedNumber
                       value={customRate.rate}
-                      decimals={4}
+                      decimals={rateDecimals(customRate.rate)}
                       className="text-4xl font-bold tracking-tight"
                     />
                     <span className="text-sm text-muted-foreground">
-                      1 {baseCurrency} = {customRate.rate.toFixed(4)} {targetCurrency}
+                      1 {baseCurrency} = {customRate.rate.toFixed(rateDecimals(customRate.rate))} {targetCurrency}
                     </span>
                   </div>
                   <div className="mt-1 text-xs text-muted-foreground">
                     涨跌额: {customRate.change > 0 ? '+' : ''}
-                    {customRate.change.toFixed(4)}
+                    {customRate.change.toFixed(rateDecimals(customRate.rate))}
                   </div>
 
                   {/* 走势小图 */}
@@ -315,7 +316,7 @@ export default function ExchangeSection() {
                           </div>
                           <div className="text-right">
                             <div className="text-sm font-semibold tabular-nums">
-                              {rate.rate.toFixed(4)}
+                              {rate.rate.toFixed(rateDecimals(rate.rate))}
                             </div>
                             <div
                               className={`text-xs tabular-nums flex items-center justify-end gap-0.5 ${
