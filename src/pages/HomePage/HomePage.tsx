@@ -1,10 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Gem,
-  Sun,
-  ArrowRightLeft,
-  LineChart,
   Clock,
   RotateCcw,
   Rocket,
@@ -22,49 +18,15 @@ import {
 import WeatherSection from './sections/WeatherSection';
 import WeatherAlertSection from './sections/WeatherAlertSection';
 import ExchangeSection from './sections/ExchangeSection';
+import { SiteFooter, SiteHeader } from './HomePageChrome';
+import type { TabId } from './home-tabs';
+import { formatSimDate, formatSimTime } from './home-time';
 
 import type { WeatherServiceResponse } from '@/services/weather';
 import { TIMELINES } from '@/data/forex-trading';
-import {
-  SITE_COPYRIGHT,
-  SITE_NAME,
-  SITE_TAGLINE,
-  SITE_VERSION,
-} from '@/config/site';
 
 const GoldSection = lazy(() => import('./sections/GoldSection'));
 const ForexTradingSection = lazy(() => import('./sections/ForexTradingSection'));
-
-/** 电子屏日期：2026.12.06 */
-function formatSimDate(date: Date) {
-  const pad = (n: number) => n.toString().padStart(2, '0');
-  return `${date.getFullYear()}.${pad(date.getMonth() + 1)}.${pad(date.getDate())}`;
-}
-
-/** 电子屏时间：22:04 */
-function formatSimTime(date: Date) {
-  const pad = (n: number) => n.toString().padStart(2, '0');
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-/** 顶栏时钟：独立组件，避免每秒重渲染整棵页面树 */
-function LiveClock() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-  return (
-    <div className="text-right leading-none">
-      <div className="font-mono text-sm font-semibold tabular-nums text-foreground">
-        {formatSimTime(now)}
-      </div>
-      <div className="mt-1 text-[10px] text-muted-foreground">
-        {formatSimDate(now).replace(/\./g, '/')}
-      </div>
-    </div>
-  );
-}
 
 const CITY_COORDS: Record<string, { lat: number; lon: number }> = {
   北京: { lat: 39.9042, lon: 116.4074 },
@@ -91,15 +53,6 @@ function findNearestCity(lat: number, lon: number): string {
 }
 
 const DEFAULT_CITY = '上海';
-
-type TabId = 'weather' | 'exchange' | 'gold' | 'forex';
-
-const TABS: { id: TabId; label: string; icon: typeof Sun }[] = [
-  { id: 'weather', label: '天气', icon: Sun },
-  { id: 'exchange', label: '汇率', icon: ArrowRightLeft },
-  { id: 'gold', label: '黄金', icon: Gem },
-  { id: 'forex', label: 'FX 模拟', icon: LineChart },
-];
 
 // 时光机：可选的历史节点（近期 + 年份级）
 type TimeMachineNode = {
@@ -445,94 +398,12 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-primary/5 via-background to-info/5">
-      {/* 单层灵动顶栏：品牌 + 胶囊导航 + 本地时钟 */}
-      <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/80 backdrop-blur-xl">
-        <div className="max-w-5xl xl:max-w-7xl 2xl:max-w-[1440px] mx-auto px-3 sm:px-4 md:px-6 flex h-14 md:h-16 items-center gap-2 sm:gap-3 md:gap-5">
-          <motion.div
-            initial={{ opacity: 0, x: -10 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.5, ease: 'easeOut' }}
-            className="flex shrink-0 items-center gap-2.5"
-          >
-            <div className="size-8 md:size-9 rounded-lg bg-gradient-to-br from-primary to-warning text-primary-foreground flex items-center justify-center shadow-sm ring-1 ring-inset ring-white/40">
-              <Gem className="size-4 md:size-5" />
-            </div>
-            <div className="hidden sm:block">
-              <h1 className="text-base font-bold tracking-tight leading-tight">{SITE_NAME}</h1>
-              <p className="text-[11px] text-muted-foreground leading-tight">{SITE_TAGLINE}</p>
-            </div>
-          </motion.div>
-
-          <nav
-            aria-label="模块切换"
-            className="mx-auto flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-full border border-border/60 bg-card/60 p-1 shadow-[0_1px_2px_rgba(24,39,75,0.04)] backdrop-blur-sm scrollbar-hide"
-          >
-            <div role="tablist" aria-label="数据模块" className="flex items-center gap-0.5">
-              {TABS.map((tab) => {
-                const Icon = tab.icon;
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    role="tab"
-                    id={`tab-${tab.id}`}
-                    aria-selected={isActive}
-                    aria-controls={`panel-${tab.id}`}
-                    tabIndex={isActive ? 0 : -1}
-                    onClick={() => setActiveTab(tab.id)}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-                      e.preventDefault();
-                      const index = TABS.findIndex((t) => t.id === activeTab);
-                      const next =
-                        e.key === 'ArrowRight'
-                          ? (index + 1) % TABS.length
-                          : (index - 1 + TABS.length) % TABS.length;
-                      setActiveTab(TABS[next].id);
-                      document
-                        .getElementById(`tab-${TABS[next].id}`)
-                        ?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
-                      document.getElementById(`tab-${TABS[next].id}`)?.focus();
-                    }}
-                    className={`relative flex items-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1 md:px-4 md:text-sm ${
-                      isActive
-                        ? 'text-foreground font-semibold'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {isActive && (
-                      <motion.span
-                        layoutId="nav-pill"
-                        className="absolute inset-0 rounded-full bg-primary/10 ring-1 ring-inset ring-primary/25"
-                        transition={{ type: 'spring', stiffness: 400, damping: 32 }}
-                      />
-                    )}
-                    <span className="relative z-10 flex items-center gap-1 sm:gap-1.5">
-                      <Icon className={`size-3.5 sm:size-4 ${isActive ? 'text-primary' : ''}`} />
-                      {tab.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </nav>
-
-          <div className="hidden shrink-0 items-center gap-3 md:flex">
-            <LiveClock />
-            <span className="h-8 w-px bg-border/60" />
-            <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
-              <span
-                className={`size-1.5 rounded-full ${
-                  simStarted && isRunning
-                    ? 'bg-emerald-500 animate-pulse'
-                    : 'bg-muted-foreground/40'
-                }`}
-              />
-              {simStarted && isRunning ? '模拟运行中' : '实时数据'}
-            </span>
-          </div>
-        </div>
-      </header>
+      <SiteHeader
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        simStarted={simStarted}
+        isRunning={isRunning}
+      />
 
       {/* 主内容区 */}
       <main className="max-w-5xl xl:max-w-7xl 2xl:max-w-[1440px] mx-auto px-4 md:px-6 py-6 md:py-8">
@@ -929,13 +800,7 @@ export default function HomePage() {
         </Suspense>
         </AnimatePresence>
 
-        {/* Footer */}
-        <footer className="text-center text-xs text-muted-foreground pt-8 pb-4 mt-8 border-t border-border/30">
-          <p>{SITE_COPYRIGHT}</p>
-          <p className="mt-1">面向个人用户的轻量数据查询工具站</p>
-          <p className="mt-1">外汇模拟交易使用虚拟资金，仅供学习体验</p>
-          <p className="mt-2 text-[11px] text-muted-foreground/70 font-mono">{SITE_NAME} {SITE_VERSION}</p>
-        </footer>
+        <SiteFooter />
       </main>
     </div>
   );

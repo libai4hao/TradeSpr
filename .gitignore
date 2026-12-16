@@ -51,6 +51,9 @@ Thumbs.db
 tmp/
 temp/
 .playwright-cli/
+test-results/
+playwright-report/
+blob-report/
 
 # Lock files (keep package-lock.json for consistent installs)
 

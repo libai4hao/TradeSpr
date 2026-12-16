@@ -19,6 +19,12 @@ bun run build:lark
 # 单元测试（vitest）
 bun run test
 
+# 覆盖率（v8，带最低阈值门禁；HTML 报告输出到 coverage/）
+bun run test:coverage
+
+# E2E（Playwright；本地优先使用系统 Chrome，自动构建并启动 4173 预览）
+bun run test:e2e
+
 # 完整门禁（Windows 无 bash 时跳过 build，只跑 lint + test；等价于 precommit）
 bun run lint && bun run test
 ```
