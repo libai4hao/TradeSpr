@@ -20,6 +20,8 @@ export function useGoldMarket(refreshKey: number) {
   const [historyStatus, setHistoryStatus] = useState<GoldHistoryStatus>('idle');
   const snapshotRequestIdRef = useRef(0);
   const historyRequestIdRef = useRef(0);
+  /** 已加载历史对应的数据日期：同一日期的手动刷新沿用历史，避免无谓清空闪烁 */
+  const historyDateRef = useRef<string | null>(null);
 
   // 快照加载：真实优先（XAU 现价 + 国内派生），失败降级 mock。
   /* eslint-disable react-hooks/set-state-in-effect -- 进入加载态需在 effect 内同步置位（同 WeatherSection 模式）。 */
@@ -33,6 +35,7 @@ export function useGoldMarket(refreshKey: number) {
         if (requestId !== snapshotRequestIdRef.current || controller.signal.aborted) return;
         if (data.source !== 'real') {
           historyRequestIdRef.current += 1;
+          historyDateRef.current = null;
           setSpotHistory([]);
           setMissingDates([]);
           setHistoryStatus('idle');
@@ -51,7 +54,13 @@ export function useGoldMarket(refreshKey: number) {
 
   // 真实现货历史走势（30 天，CDN 逐日并行拉取）；快照为真实源时同步进入 loading 态
   useEffect(() => {
-    if (!snapshot || snapshot.source !== 'real') return;
+    if (!snapshot || snapshot.source !== 'real') {
+      historyDateRef.current = null;
+      return;
+    }
+    // 30 天现货历史按数据日期归档：同一天刷新只更新现价，不重拉/不清空历史
+    if (historyDateRef.current === snapshot.date) return;
+    historyDateRef.current = snapshot.date;
     const requestId = ++historyRequestIdRef.current;
     const controller = new AbortController();
     setHistoryStatus('loading');
@@ -62,6 +71,7 @@ export function useGoldMarket(refreshKey: number) {
       .then(({ points, missingDates: missing }) => {
         if (requestId !== historyRequestIdRef.current || controller.signal.aborted) return;
         if (points.length < 2) {
+          historyDateRef.current = null;
           setSpotHistory([]);
           setMissingDates([]);
           setHistoryStatus('error');
@@ -75,6 +85,7 @@ export function useGoldMarket(refreshKey: number) {
         if (controller.signal.aborted) return;
         console.warn('[GoldSection] 金价历史拉取失败', error);
         if (requestId === historyRequestIdRef.current) {
+          historyDateRef.current = null;
           setSpotHistory([]);
           setMissingDates([]);
           setHistoryStatus('error');

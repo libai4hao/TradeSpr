@@ -160,6 +160,61 @@ describe('useExchangeRates', () => {
     );
   });
 
+  it('同一数据日期手动刷新：沿用已加载历史，不重复请求也不清空走势', async () => {
+    vi.mocked(getRatesData).mockResolvedValue(realSnapshot());
+    vi.mocked(fetchRealRateHistoryMatrix).mockResolvedValue({ days: historyDays, missingDates: [] });
+
+    const { result, rerender } = renderHook(
+      ({ refreshKey }) => useExchangeRates(7, refreshKey),
+      { initialProps: { refreshKey: 0 } },
+    );
+    await waitFor(() => expect(result.current.historyStatus).toBe('ready'));
+    expect(fetchRealRateHistoryMatrix).toHaveBeenCalledTimes(1);
+
+    rerender({ refreshKey: 1 });
+
+    await waitFor(() => expect(getRatesData).toHaveBeenCalledTimes(2));
+    expect(fetchRealRateHistoryMatrix).toHaveBeenCalledTimes(1);
+    expect(result.current.historyStatus).toBe('ready');
+    expect(result.current.historyData).toHaveLength(2);
+    expect(result.current.customRate.historyReady).toBe(true);
+  });
+
+  it('定时自动刷新失败（服务层降级 mock）时保留上一次真实快照与历史，不整页静默切模拟', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(getRatesData)
+        .mockResolvedValueOnce(realSnapshot())
+        .mockResolvedValueOnce({
+          rates: latestRates,
+          date: '2026-12-16',
+          source: 'mock',
+          fetchedAt: new Date('2026-12-16T08:00:00Z'),
+        });
+      vi.mocked(fetchRealRateHistoryMatrix).mockResolvedValue({ days: historyDays, missingDates: [] });
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+      const { result } = renderHook(() => useExchangeRates(7, 0));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(result.current.snapshot?.source).toBe('real');
+      expect(result.current.historyStatus).toBe('ready');
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+      });
+
+      expect(getRatesData).toHaveBeenCalledTimes(2);
+      expect(result.current.snapshot?.source).toBe('real');
+      expect(result.current.historyStatus).toBe('ready');
+      expect(result.current.historyData).toHaveLength(2);
+      expect(result.current.customRate.historyReady).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('降级 mock 时不拉取真实历史，并清空已有逐日快照', async () => {
     vi.mocked(getRatesData)
       .mockResolvedValueOnce(realSnapshot())

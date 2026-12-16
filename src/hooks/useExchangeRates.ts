@@ -110,6 +110,13 @@ export function useExchangeRates(historyDays: number, refreshKey: number) {
   const [autoTick, setAutoTick] = useState(0);
   const snapshotRequestIdRef = useRef(0);
   const historyRequestIdRef = useRef(0);
+  const snapshotRef = useRef<MarketRatesSnapshot | null>(null);
+  const prevRefreshKeyRef = useRef(refreshKey);
+  const historyKeyRef = useRef('');
+
+  useEffect(() => {
+    snapshotRef.current = snapshot;
+  }, [snapshot]);
 
   // 定时自动刷新：按配置间隔（默认 10 分钟）重新拉取快照，快照变化后历史 effect 会随之刷新
   useEffect(() => {
@@ -122,6 +129,8 @@ export function useExchangeRates(historyDays: number, refreshKey: number) {
   // 快照加载：真实优先，失败降级 mock；refreshKey / 定时刷新都会重新拉取。
   /* eslint-disable react-hooks/set-state-in-effect -- 进入加载态需在 effect 内同步置位（同 WeatherSection 模式）。 */
   useEffect(() => {
+    const isManualRefresh = prevRefreshKeyRef.current !== refreshKey;
+    prevRefreshKeyRef.current = refreshKey;
     const requestId = ++snapshotRequestIdRef.current;
     const controller = new AbortController();
     setLoading(true);
@@ -129,8 +138,16 @@ export function useExchangeRates(historyDays: number, refreshKey: number) {
     void getRatesData(controller.signal)
       .then((data) => {
         if (requestId !== snapshotRequestIdRef.current || controller.signal.aborted) return;
+        // 定时自动刷新失败时（服务层会降级返回 mock）保留上一次真实快照，不静默把整页切成模拟数据；
+        // 仅手动刷新失败才如实降级为 mock。
+        if (data.source !== 'real' && !isManualRefresh && snapshotRef.current?.source === 'real') {
+          console.warn('[ExchangeSection] 自动刷新失败，保留上一次真实汇率快照');
+          setLoading(false);
+          return;
+        }
         if (data.source !== 'real') {
           historyRequestIdRef.current += 1;
+          historyKeyRef.current = '';
           setRateDays([]);
           setMissingDates([]);
           setHistoryStatus('idle');
@@ -149,7 +166,14 @@ export function useExchangeRates(historyDays: number, refreshKey: number) {
 
   // 历史走势：仅天数/刷新变化时拉取逐日全量快照，任意货币对共用同一份数据
   useEffect(() => {
-    if (!snapshot || snapshot.source !== 'real') return;
+    if (!snapshot || snapshot.source !== 'real') {
+      historyKeyRef.current = '';
+      return;
+    }
+    // 同一「数据日期 + 窗口」的历史不会变化：自动刷新拿到同日快照时沿用已加载历史，避免清空闪烁与重复请求
+    const historyKey = `${snapshot.date}:${historyDays}`;
+    if (historyKeyRef.current === historyKey) return;
+    historyKeyRef.current = historyKey;
     const requestId = ++historyRequestIdRef.current;
     const controller = new AbortController();
     setHistoryStatus('loading');
@@ -160,6 +184,7 @@ export function useExchangeRates(historyDays: number, refreshKey: number) {
       .then(({ days, missingDates: missing }) => {
         if (requestId !== historyRequestIdRef.current || controller.signal.aborted) return;
         if (days.length < 2) {
+          historyKeyRef.current = '';
           setHistoryStatus('error');
           return;
         }
@@ -171,6 +196,7 @@ export function useExchangeRates(historyDays: number, refreshKey: number) {
         if (controller.signal.aborted) return;
         console.warn('[ExchangeSection] 汇率历史拉取失败', error);
         if (requestId !== historyRequestIdRef.current) return;
+        historyKeyRef.current = '';
         setRateDays([]);
         setMissingDates([]);
         setHistoryStatus('error');

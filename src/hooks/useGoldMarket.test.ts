@@ -83,6 +83,32 @@ describe('useGoldMarket', () => {
     expect(vi.mocked(getGoldData)).toHaveBeenCalledWith(expect.anything(), 0);
   });
 
+  it('同一数据日期手动刷新：只更新现价，沿用已加载历史，不重复拉取也不闪烁回加载态', async () => {
+    vi.mocked(getGoldData)
+      .mockResolvedValueOnce(realSnapshot())
+      .mockResolvedValueOnce({ ...realSnapshot(), prices: makePrices(3400, 0) });
+    vi.mocked(fetchRealGoldHistory).mockResolvedValue({
+      points: [
+        { date: '2026-11-16', price: 3000 },
+        { date: '2026-12-15', price: 3300 },
+      ],
+      missingDates: [],
+    });
+
+    const { result, rerender } = renderHook(({ k }) => useGoldMarket(k), {
+      initialProps: { k: 0 },
+    });
+    await waitFor(() => expect(result.current.historyStatus).toBe('ready'));
+    expect(fetchRealGoldHistory).toHaveBeenCalledTimes(1);
+
+    rerender({ k: 1 });
+
+    await waitFor(() => expect(result.current.goldPrices[0].price).toBe(3400));
+    expect(fetchRealGoldHistory).toHaveBeenCalledTimes(1);
+    expect(result.current.historyStatus).toBe('ready');
+    expect(result.current.goldPrices[0].changePercent).toBe(10);
+  });
+
   it('真实源历史拉取中：historyStatus=loading，涨跌为 0 占位（不得当作真实涨跌展示），就绪后才转为 ready', async () => {
     vi.mocked(getGoldData).mockResolvedValue(realSnapshot());
     let resolveHistory!: (value: { points: Array<{ date: string; price: number }>; missingDates: string[] }) => void;
