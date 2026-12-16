@@ -97,6 +97,48 @@ describe('market service', () => {
     expect(snapshot.rates.usd).toBeCloseTo(1 / 0.1497, 10);
   });
 
+  it('快照当天端点网络异常（连接中断）时仍回退 @latest，不直接降级 mock', async () => {
+    vi.mocked(fetch)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(jsonResponse(ratesPayload));
+
+    const snapshot = await fetchRealRatesSnapshot();
+
+    const calls = vi.mocked(fetch).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(String(calls[0][0])).toContain(`@${localToday()}`);
+    expect(String(calls[1][0])).toContain('@latest');
+    expect(snapshot.source).toBe('real');
+    expect(snapshot.rates.usd).toBeCloseTo(1 / 0.1497, 10);
+  });
+
+  it('黄金快照当天端点网络异常时回退 @latest 并恢复真实金价', async () => {
+    vi.mocked(fetch)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(jsonResponse(xauPayload));
+
+    const snapshot = await fetchRealGoldSnapshot();
+
+    const calls = vi.mocked(fetch).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(String(calls[1][0])).toContain('@latest');
+    expect(snapshot.source).toBe('real');
+    expect(snapshot.prices[0].price).toBeCloseTo(3713.65, 2);
+  });
+
+  it('当天端点请求被取消时不再请求 @latest', async () => {
+    const controller = new AbortController();
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      controller.abort();
+      throw new DOMException('Aborted', 'AbortError');
+    });
+
+    await expect(fetchRealRatesSnapshot(controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('任意货币对 = rates[base] / rates[target]（USD/CNY ≈ 6.68、EUR/USD ≈ 1.0785）', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(ratesPayload));
 

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useSpring, useTransform, motion } from 'framer-motion';
+import { formatAnimatedValue } from './animated-number';
 
 interface AnimatedNumberProps {
   value: number;
@@ -22,10 +23,7 @@ export default function AnimatedNumber({
     damping: 20,
   });
 
-  const display = useTransform(spring, (current) => current.toLocaleString('zh-CN', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  }));
+  const display = useTransform(spring, (current) => formatAnimatedValue(current, decimals));
 
   useEffect(() => {
     spring.set(value);

@@ -97,15 +97,22 @@ function dateStringsEndingAt(endDate: string, days: number): string[] {
   return dates;
 }
 
-/** 快照优先取本地当天的按日端点（比 @latest 更新），当天尚未归档（非 2xx）时回退 @latest */
+/** 快照优先取本地当天的按日端点（比 @latest 更新），当天不可用（非 2xx 或网络异常）时回退 @latest */
 async function fetchCurrencySnapshotPayload(
   currency: string,
   label: string,
   signal?: AbortSignal,
 ): Promise<unknown> {
   throwIfAborted(signal);
-  const todayRes = await fetch(currencyApiUrl(todayStr(), currency), { signal });
-  if (todayRes.ok) return todayRes.json();
+  try {
+    const todayRes = await fetch(currencyApiUrl(todayStr(), currency), { signal });
+    if (todayRes.ok) return await todayRes.json();
+  } catch (error) {
+    const isAbort =
+      signal?.aborted || (error as { name?: unknown } | null)?.name === 'AbortError';
+    if (isAbort) throw error;
+    // 当天端点网络异常（如 CDN 连接被重置/关闭）时继续尝试 @latest，避免直接降级 mock
+  }
   const latestRes = await fetch(currencyApiUrl('latest', currency), { signal });
   throwIfFailed(latestRes, label);
   return latestRes.json();
