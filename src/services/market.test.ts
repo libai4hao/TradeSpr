@@ -32,11 +32,12 @@ const ratesPayload = {
   },
 };
 
+// 真实 currency-api xau.json 的字段语义：1 XAU = usd 美元 / cny 人民币（即 USD/oz、CNY/oz）
 const xauPayload = {
   date: '2026-12-12',
   xau: {
-    usd: 0.000268138,
-    cny: 0.000040148,
+    usd: 3713.64526963,
+    cny: 24884.52761281,
   },
 };
 
@@ -107,13 +108,12 @@ describe('market service', () => {
     const spot = snapshot.prices[0];
     expect(spot.name).toBe('国际现货黄金');
     expect(spot.unit).toBe('美元/盎司');
-    expect(spot.price).toBeCloseTo(1 / 0.000268138, 0);
+    expect(spot.price).toBeCloseTo(3713.65, 2);
 
     const cnyGold = snapshot.prices.find((p) => p.name === '人民币计价金价')!;
     expect(cnyGold.unit).toBe('元/克');
-    // 0.000040148 CNY/XAU → 1 XAU = 24907.8 CNY → /31.1035 g ≈ 800.8 CNY/g
-    expect(cnyGold.price).toBeGreaterThan(795);
-    expect(cnyGold.price).toBeLessThan(810);
+    // xau.cny = 24884.53 CNY/oz → /31.1035 g ≈ 800.06 CNY/g
+    expect(cnyGold.price).toBeCloseTo(800.06, 1);
 
     const td = snapshot.prices.find((p) => p.name === '黄金T+D')!;
     expect(td.price).toBeCloseTo(cnyGold.price * 1.006, 1);
@@ -123,13 +123,13 @@ describe('market service', () => {
     expect(Number.isNaN(spot.low)).toBe(true);
   });
 
-  it('黄金历史：xau.usd 取倒数得到 USD/oz（而不是 0.00）', async () => {
+  it('黄金历史：xau.usd 直接作为 USD/oz（不再取倒数）', async () => {
     vi.mocked(fetch).mockImplementation(async () => jsonResponse(xauPayload));
 
     const points = await fetchRealGoldHistory(2);
 
     expect(points).toHaveLength(2);
-    expect(points[0].price).toBeCloseTo(3729.42, 1);
+    expect(points[0].price).toBeCloseTo(3713.65, 2);
     expect(points[0].price).toBeGreaterThan(1000);
   });
 

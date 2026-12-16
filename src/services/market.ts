@@ -2,7 +2,7 @@
  * 汇率 / 黄金行情服务层
  * 默认使用真实数据（免费无 Key API，浏览器直连）：
  * - 汇率：fawazahmed0/currency-api（jsDelivr CDN，含历史日期端点，CORS 开放）
- * - 黄金：currency-api 的 XAU 贵金属数据（现价 + 历史）；国内三品类由现货 × 汇率派生
+ * - 黄金：currency-api 的 XAU 贵金属数据（现价 + 历史）；国内三品类由人民币金价 × 固定溢价派生
  * 真实请求失败时由调用方降级为 src/data 下的 mock。
  */
 import {
@@ -143,17 +143,16 @@ export async function fetchRealGoldSnapshot(
     throw new Error('currency-api 响应缺少 xau 数据');
   }
 
-  // xau 条目语义：1 单位货币可买入的 XAU 数量（如 usd≈0.000268 即 1 USD ≈ 0.000268 oz），
-  // 取倒数得到「1 XAU 兑多少货币」。
-  const xauPerUsd = toFiniteNumber(payload.xau.usd);
-  const xauPerCny = toFiniteNumber(payload.xau.cny);
-  if (xauPerUsd === null || xauPerCny === null || xauPerUsd <= 0 || xauPerCny <= 0) {
+  // xau 基准响应语义：xau.usd / xau.cny 直接是「1 盎司黄金兑多少货币」
+  // （实测 xau.usd ≈ 3713、xau.cny ≈ 24884，即 USD/oz 与 CNY/oz，不要再取倒数）。
+  const usdPerOz = toFiniteNumber(payload.xau.usd);
+  const cnyPerOz = toFiniteNumber(payload.xau.cny);
+  if (usdPerOz === null || cnyPerOz === null || usdPerOz <= 0 || cnyPerOz <= 0) {
     throw new Error('currency-api xau 数据无效');
   }
 
-  const usdPerOz = 1 / xauPerUsd;
-  // 用接口自身的 xau.cny / xau.usd 比值换算克价，天然对齐同源数据
-  const cnyPerGram = usdPerOz * (xauPerUsd / xauPerCny) / TROY_OUNCE_GRAMS;
+  // 人民币金价（元/克）由同源 xau.cny（元/盎司）除以金衡盎司克重得到
+  const cnyPerGram = cnyPerOz / TROY_OUNCE_GRAMS;
   const spotPrice = usdPerOz;
 
   const prices: IGoldPrice[] = [
@@ -219,12 +218,12 @@ export async function fetchRealGoldHistory(
         const res = await fetch(currencyApiUrl(date, 'xau'), { signal });
         if (!res.ok) return null;
         const payload = (await res.json()) as { date?: unknown; xau?: Record<string, unknown> };
-        // 与快照同语义：xau.usd = 1 USD 能买多少盎司，取倒数得 USD/oz
-        const xauPerUsd = toFiniteNumber(payload.xau?.usd);
-        if (xauPerUsd === null || xauPerUsd <= 0) return null;
+        // 与快照同语义：xau.usd 直接是 1 盎司黄金的美元价（USD/oz）
+        const usdPerOz = toFiniteNumber(payload.xau?.usd);
+        if (usdPerOz === null || usdPerOz <= 0) return null;
         return {
           date: typeof payload.date === 'string' ? payload.date : date,
-          price: +(1 / xauPerUsd).toFixed(2),
+          price: +usdPerOz.toFixed(2),
         };
       } catch (error) {
         if (signal?.aborted) throw error;
