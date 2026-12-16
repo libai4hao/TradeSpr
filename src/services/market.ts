@@ -338,18 +338,21 @@ export async function getRatesData(signal?: AbortSignal): Promise<MarketRatesSna
   }
 }
 
-/** 统一入口：黄金快照（真实失败降级 mock） */
-export async function getGoldData(signal?: AbortSignal): Promise<MarketGoldSnapshot> {
+/** 统一入口：黄金快照（真实失败降级 mock；mock/降级时 refreshKey 驱动不同模拟波动） */
+export async function getGoldData(
+  signal?: AbortSignal,
+  refreshKey: number = 0,
+): Promise<MarketGoldSnapshot> {
   const cfg = getMarketConfig();
   if (cfg.source === 'mock') {
-    return { prices: generateMockGoldPrices(0), date: todayStr(), source: 'mock', fetchedAt: new Date() };
+    return { prices: generateMockGoldPrices(refreshKey), date: todayStr(), source: 'mock', fetchedAt: new Date() };
   }
   try {
     return await fetchRealGoldSnapshot(signal);
   } catch (error) {
     if (signal?.aborted) throw error;
     console.warn('[MarketService] 真实金价获取失败，降级为 mock', error);
-    return { prices: generateMockGoldPrices(0), date: todayStr(), source: 'mock', fetchedAt: new Date() };
+    return { prices: generateMockGoldPrices(refreshKey), date: todayStr(), source: 'mock', fetchedAt: new Date() };
   }
 }
 

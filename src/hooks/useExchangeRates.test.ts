@@ -59,6 +59,7 @@ describe('useExchangeRates', () => {
     await waitFor(() => expect(result.current.popularRates[1].change).toBeCloseTo(0.4, 4));
 
     expect(result.current.loading).toBe(false);
+    expect(fetchRealRateHistoryMatrix).toHaveBeenCalledWith(7, expect.anything(), '2026-12-15');
     expect(result.current.historyData).toHaveLength(2);
     expect(result.current.customRate.change).toBeCloseTo(0.18, 4);
     expect(result.current.customRate.changePercent).toBeCloseTo(2.77, 2);

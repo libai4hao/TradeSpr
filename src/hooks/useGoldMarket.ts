@@ -22,7 +22,7 @@ export function useGoldMarket(refreshKey: number) {
     const controller = new AbortController();
     setLoading(true);
 
-    void getGoldData(controller.signal)
+    void getGoldData(controller.signal, refreshKey)
       .then((data) => {
         if (requestId !== requestIdRef.current || controller.signal.aborted) return;
         if (data.source !== 'real') setSpotHistory([]);

@@ -94,7 +94,7 @@ describe('weather service', () => {
     expect(result.weather.aqiLevel).toBeNull();
   });
 
-  it('WMO 天气代码映射：55/65/82 为大雨，80/81 为阵雨', () => {
+  it('WMO 天气代码映射：55/65/82 为大雨，80/81 为阵雨，56/57/66/67 为冻雨类降水', () => {
     const parseCondition = (code: number) =>
       parseRealWeatherResponse(
         '上海',
@@ -110,6 +110,10 @@ describe('weather service', () => {
     expect(parseCondition(80)).toBe('阵雨');
     expect(parseCondition(81)).toBe('阵雨');
     expect(parseCondition(82)).toBe('大雨');
+    expect(parseCondition(56)).toBe('小雨');
+    expect(parseCondition(57)).toBe('小雨');
+    expect(parseCondition(66)).toBe('中雨');
+    expect(parseCondition(67)).toBe('大雨');
   });
 
   it('mock source 直接返回模拟数据且不发起 fetch', async () => {

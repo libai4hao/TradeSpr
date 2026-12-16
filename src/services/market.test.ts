@@ -183,10 +183,12 @@ describe('market service', () => {
 
     const rates = await getRatesData();
     const gold = await getGoldData();
+    const goldRefreshed = await getGoldData(undefined, 1);
 
     expect(rates.source).toBe('mock');
     expect(gold.source).toBe('mock');
     expect(gold.prices).toHaveLength(4);
+    expect(goldRefreshed.prices[0].price).not.toBe(gold.prices[0].price);
     expect(fetch).not.toHaveBeenCalled();
   });
 

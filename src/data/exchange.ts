@@ -1,4 +1,4 @@
-// EXPORTS: IExchangeRate, generateMockExchangeRate, generateMockRateHistory
+// EXPORTS: IExchangeRate, generateMockExchangeRate, generateMockRateHistory, rateDecimals, roundRate
 
 export interface IExchangeRate {
   id: string;

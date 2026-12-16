@@ -133,7 +133,7 @@ export function useExchangeRates(historyDays: number, refreshKey: number) {
       })
       .catch((error) => {
         if (controller.signal.aborted) return;
-        console.warn('[ExchangeSection] 汇率历史拉取失败，走势图留空', error);
+        console.warn('[ExchangeSection] 汇率历史拉取失败，走势图回退模拟走势', error);
         setRateDays([]);
       });
 

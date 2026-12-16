@@ -76,6 +76,7 @@ describe('useGoldMarket', () => {
     expect(result.current.goldPrices[1].changePercent).toBe(10);
     expect(result.current.goldPrices[1].change).toBeCloseTo(+((3300 - 0.1) * (300 / 3300)).toFixed(2), 2);
     expect(vi.mocked(fetchRealGoldHistory)).toHaveBeenCalledWith(30, expect.anything(), '2026-12-15');
+    expect(vi.mocked(getGoldData)).toHaveBeenCalledWith(expect.anything(), 0);
   });
 
   it('降级 mock：保留 mock 自带涨跌，清空此前真实历史且不再拉取历史', async () => {
