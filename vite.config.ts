@@ -2,10 +2,11 @@ import path from 'node:path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { SITE_DESCRIPTION, SITE_TITLE } from './src/config/site.ts'
 
 const siteMeta = {
-  appName: '股真人 - 轻量数据查询工具站',
-  appDescription: '股真人，天气实况与模拟市场数据查询工具站',
+  appName: SITE_TITLE,
+  appDescription: SITE_DESCRIPTION,
   appAvatar: 'https://lf3-static.bytednsdoc.com/obj/eden-cn/ylcylz_fsph_ryhs/ljhwZthlaukjlkulzlp/feisuda/feisuda.svg'
 }
 

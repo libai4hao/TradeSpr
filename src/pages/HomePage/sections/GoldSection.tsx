@@ -65,7 +65,7 @@ function GoldCard({ price, index, historyData }: { price: IGoldPrice; index: num
           <AnimatedNumber
             value={price.price}
             decimals={2}
-            className="text-3xl font-bold tracking-tight"
+            className="text-4xl font-bold leading-none tracking-tight"
           />
         </div>
         <div

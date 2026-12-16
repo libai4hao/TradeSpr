@@ -70,7 +70,7 @@ src/
 ├── components/          # 基础 UI 组件（禁止存放业务组件）
 │   ├── Layout.tsx       # 全局布局容器（含 <Outlet />）
 │   └── ui/              # shadcn/ui 内置组件（勿修改）
-├── config/              # 站点配置（weather.ts / market.ts 数据源与刷新间隔；版本号与风险提示文案在组件内维护）
+├── config/              # 站点配置（site.ts 品牌名/版本/标题唯一口径；weather.ts / market.ts 数据源与刷新间隔）
 ├── data/                # 模拟数据（weather / exchange / gold / forex-trading）
 ├── services/            # 外部接口封装（Open-Meteo 天气 / currency-api 汇率与黄金）
 ├── pages/               # 页面模块（每个页面一个目录）

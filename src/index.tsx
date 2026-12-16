@@ -3,7 +3,10 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary'
 import App from './App'
+import { SITE_TITLE } from '@/config/site'
 import './index.css'
+
+document.title = SITE_TITLE
 
 const basename = new URL(import.meta.env.BASE_URL, window.location.origin).pathname
 

@@ -1160,30 +1160,35 @@ export default function ForexTradingSection({
         {/* 分隔：交易区开始 */}
         <div className="border-t border-border/30">
           {/* 账户概览 */}
-          <div className="bg-gradient-to-br from-emerald-500/10 via-background to-cyan-500/5 px-5 py-4">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-1.5">
-                <Wallet className="size-4 text-emerald-300" />
-                <span className="text-sm font-medium">账户概览</span>
-                <Badge
-                  variant="outline"
-                  className={`text-[10px] px-1.5 py-0 ${
+          <div className="bg-gradient-to-br from-emerald-500/10 via-background to-cyan-500/5 px-5 py-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-1.5 text-sm font-medium">
+                  <Wallet className="size-4 text-emerald-300" />
+                  <span>账户概览</span>
+                </div>
+                <div className="mt-3 text-[11px] text-muted-foreground">累计收益率</div>
+                <div
+                  className={`mt-1 text-5xl md:text-6xl font-bold leading-none tracking-tight tabular-nums ${
                     profitPct > 0
-                      ? 'bg-rose-500/10 text-rose-300 border-rose-400/30'
+                      ? 'text-rose-300'
                       : profitPct < 0
-                        ? 'bg-emerald-500/10 text-emerald-300 border-emerald-400/30'
-                        : 'bg-muted/40 text-muted-foreground border-border'
+                        ? 'text-emerald-300'
+                        : 'text-foreground'
                   }`}
                 >
                   {formatSignedPct(profitPct)}
-                </Badge>
+                </div>
               </div>
-              <span className="text-xs text-muted-foreground">
-                初始资金 ${account.initialBalance.toLocaleString()}
-              </span>
+              <div className="text-right">
+                <div className="text-[11px] text-muted-foreground">初始资金</div>
+                <div className="mt-1 text-sm font-semibold tabular-nums text-foreground">
+                  ${account.initialBalance.toLocaleString()}
+                </div>
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="mt-5 grid grid-cols-2 md:grid-cols-4 gap-3">
               <AccountStat label="账户净值" value={account.equity} large />
               <AccountStat label="可用余额" value={availableBalance} />
               <AccountStat label="浮动盈亏" value={account.floatingPnL} isPnL />
@@ -1755,7 +1760,7 @@ function AccountStat({
     <div>
       <div className="text-[11px] text-muted-foreground mb-0.5">{label}</div>
       <div
-        className={`font-semibold tabular-nums ${large ? 'text-xl' : 'text-base'} ${
+        className={`font-semibold tabular-nums ${large ? 'text-2xl md:text-3xl' : 'text-base'} ${
           isPnL ? pnlTone(value) : 'text-foreground'
         }`}
       >

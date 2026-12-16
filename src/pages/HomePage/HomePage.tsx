@@ -25,6 +25,12 @@ import ExchangeSection from './sections/ExchangeSection';
 
 import type { WeatherServiceResponse } from '@/services/weather';
 import { TIMELINES } from '@/data/forex-trading';
+import {
+  SITE_COPYRIGHT,
+  SITE_NAME,
+  SITE_TAGLINE,
+  SITE_VERSION,
+} from '@/config/site';
 
 const GoldSection = lazy(() => import('./sections/GoldSection'));
 const ForexTradingSection = lazy(() => import('./sections/ForexTradingSection'));
@@ -139,7 +145,7 @@ const SPEED_OPTIONS = [
 ];
 
 export default function HomePage() {
-  const [activeTab, setActiveTab] = useState<TabId>('gold'); // 默认首屏：黄金 Tab
+  const [activeTab, setActiveTab] = useState<TabId>('forex'); // 默认首屏：FX 模拟 Tab
 
   // 定位相关
   const [locating, setLocating] = useState(false);
@@ -452,8 +458,8 @@ export default function HomePage() {
               <Gem className="size-4 md:size-5" />
             </div>
             <div className="hidden sm:block">
-              <h1 className="text-base font-bold tracking-tight leading-tight">股真人</h1>
-              <p className="text-[11px] text-muted-foreground leading-tight">天气实况 · 模拟市场</p>
+              <h1 className="text-base font-bold tracking-tight leading-tight">{SITE_NAME}</h1>
+              <p className="text-[11px] text-muted-foreground leading-tight">{SITE_TAGLINE}</p>
             </div>
           </motion.div>
 
@@ -490,19 +496,19 @@ export default function HomePage() {
                     }}
                     className={`relative flex items-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1 md:px-4 md:text-sm ${
                       isActive
-                        ? 'text-primary-foreground'
+                        ? 'text-foreground font-semibold'
                         : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     {isActive && (
                       <motion.span
                         layoutId="nav-pill"
-                        className="absolute inset-0 rounded-full bg-primary shadow-sm"
+                        className="absolute inset-0 rounded-full bg-primary/10 ring-1 ring-inset ring-primary/25"
                         transition={{ type: 'spring', stiffness: 400, damping: 32 }}
                       />
                     )}
                     <span className="relative z-10 flex items-center gap-1 sm:gap-1.5">
-                      <Icon className="size-3.5 sm:size-4" />
+                      <Icon className={`size-3.5 sm:size-4 ${isActive ? 'text-primary' : ''}`} />
                       {tab.label}
                     </span>
                   </button>
@@ -925,10 +931,10 @@ export default function HomePage() {
 
         {/* Footer */}
         <footer className="text-center text-xs text-muted-foreground pt-8 pb-4 mt-8 border-t border-border/30">
-          <p>© 2024 股真人 · 数据仅供参考，不构成投资建议</p>
+          <p>{SITE_COPYRIGHT}</p>
           <p className="mt-1">面向个人用户的轻量数据查询工具站</p>
           <p className="mt-1">外汇模拟交易使用虚拟资金，仅供学习体验</p>
-          <p className="mt-2 text-[11px] text-muted-foreground/70 font-mono">股真人 v1.0.0</p>
+          <p className="mt-2 text-[11px] text-muted-foreground/70 font-mono">{SITE_NAME} {SITE_VERSION}</p>
         </footer>
       </main>
     </div>
