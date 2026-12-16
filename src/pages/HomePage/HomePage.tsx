@@ -896,10 +896,13 @@ export default function HomePage() {
                       });
                       return;
                     }
-                    // 当前时间线的终点固定为「开始模拟的那一刻」，进度窗口才有意义
-                    if (timelineId === 'current') setCurrentTimeMs(Date.now());
-                    setSimStartTime(startTime);
-                    setSimStarted(true);
+                    // 仅首次开始模拟时固定起点与终点；暂停后继续不能改写，否则进度窗口和「起点」会被重置
+                    if (!simStarted) {
+                      // 当前时间线的终点固定为「开始模拟的那一刻」，进度窗口才有意义
+                      if (timelineId === 'current') setCurrentTimeMs(Date.now());
+                      setSimStartTime(startTime);
+                      setSimStarted(true);
+                    }
                     setIsRunning(true);
                   }}
                   onPauseSimulation={() => setIsRunning(false)}

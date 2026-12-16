@@ -103,19 +103,19 @@ function GoldCard({ price, index, historyData }: { price: IGoldPrice; index: num
         <div>
           <div className="text-[11px] text-muted-foreground">开盘</div>
           <div className="text-sm font-medium tabular-nums mt-0.5">
-            {price.open.toFixed(2)}
+            {Number.isFinite(price.open) ? price.open.toFixed(2) : '--'}
           </div>
         </div>
         <div>
           <div className="text-[11px] text-muted-foreground">最高</div>
           <div className="text-sm font-medium tabular-nums mt-0.5 text-rose-600">
-            {price.high.toFixed(2)}
+            {Number.isFinite(price.high) ? price.high.toFixed(2) : '--'}
           </div>
         </div>
         <div>
           <div className="text-[11px] text-muted-foreground">最低</div>
           <div className="text-sm font-medium tabular-nums mt-0.5 text-emerald-600">
-            {price.low.toFixed(2)}
+            {Number.isFinite(price.low) ? price.low.toFixed(2) : '--'}
           </div>
         </div>
       </div>
@@ -141,6 +141,7 @@ export default function GoldSection() {
     void getGoldData(controller.signal)
       .then((data) => {
         if (requestId !== requestIdRef.current || controller.signal.aborted) return;
+        if (data.source !== 'real') setSpotHistory([]);
         setSnapshot(data);
         setLoading(false);
       })
@@ -175,7 +176,7 @@ export default function GoldSection() {
   }, [snapshot]);
 
   const goldPrices = useMemo(() => {
-    if (snapshot) {
+    if (snapshot && snapshot.source === 'real') {
       // 真实快照：涨跌以 30 天现货历史首尾为基准（国内品类同比例换算涨跌百分比）
       const first = spotHistory[0]?.price;
       const last = spotHistory.at(-1)?.price ?? snapshot.prices[0].price;
@@ -187,7 +188,8 @@ export default function GoldSection() {
         changePercent,
       }));
     }
-    return generateMockGoldPrices(refreshKey);
+    // 无快照或降级 mock：保留 mock 生成器自带的涨跌数据
+    return snapshot ? snapshot.prices : generateMockGoldPrices(refreshKey);
   }, [snapshot, spotHistory, refreshKey]);
 
   const handleRefresh = async () => {

@@ -200,6 +200,30 @@ describe('generateReport', () => {
     expect(report.maxDrawdown).toBeCloseTo((50 / 1200) * 100, 10);
     expect(report.totalPnL).toBe(350);
   });
+
+  it('counts break-even trades as neither winning nor losing trades', () => {
+    const trades = [
+      createClosedTrade('win', 100, '2024-01-01T10:00:00Z'),
+      createClosedTrade('flat', 0, '2024-01-01T11:00:00Z'),
+      createClosedTrade('loss', -50, '2024-01-01T12:00:00Z'),
+    ];
+    const account = { ...getInitialAccount(1000), balance: 1050, equity: 1050 };
+    const report = generateReport(
+      account,
+      trades,
+      new Date('2024-01-01T00:00:00Z'),
+      new Date('2024-01-01T13:00:00Z'),
+      new Date('2024-01-01T00:00:00Z'),
+      new Date('2024-01-01T12:00:00Z'),
+      TIMELINES[0],
+      'manual',
+    );
+
+    expect(report.totalTrades).toBe(3);
+    expect(report.winningTrades).toBe(1);
+    expect(report.losingTrades).toBe(1);
+    expect(report.winRate).toBeCloseTo(100 / 3, 10);
+  });
 });
 
 describe('getInitialAccount', () => {

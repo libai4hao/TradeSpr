@@ -495,8 +495,8 @@ export default function ForexTradingSection({
   // 申请虚拟银行贷款
   const handleApplyLoan = () => {
     const amt = parseFloat(loanAmount);
-    if (!Number.isFinite(amt) || amt <= 0) {
-      showToast('error', '请输入有效的贷款金额');
+    if (!Number.isFinite(amt) || amt < 100) {
+      showToast('error', '请输入有效的贷款金额（最低 $100）');
       return;
     }
     if (amt > 100000 || loanSummary.totalPrincipal + amt > 100000) {
@@ -683,10 +683,7 @@ export default function ForexTradingSection({
         equity: +(newBalance - prev.debt).toFixed(2),
       };
     });
-    const pnlText =
-      totalPnL >= 0
-        ? `+$${totalPnL.toFixed(2)}`
-        : `-$${Math.abs(totalPnL).toFixed(2)}`;
+    const pnlText = formatSignedUsd(totalPnL);
     showToast(totalPnL >= 0 ? 'success' : 'error', `全部平仓完成，累计盈亏 ${pnlText}`);
     setShowAllInConfirm(false);
   };
@@ -718,7 +715,7 @@ export default function ForexTradingSection({
       };
     });
 
-    const pnlText = pnl >= 0 ? `+$${pnl.toFixed(2)}` : `-$${Math.abs(pnl).toFixed(2)}`;
+    const pnlText = formatSignedUsd(pnl);
     showToast(pnl >= 0 ? 'success' : 'error', `已平仓，盈亏 ${pnlText}`);
   };
 

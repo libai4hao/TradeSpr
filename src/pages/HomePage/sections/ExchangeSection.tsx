@@ -23,8 +23,9 @@ import MiniTrendChart from '@/components/MiniTrendChart';
 import { ExchangeSkeleton } from '@/components/Skeleton';
 import {
   getRatesData,
-  fetchRealRateHistory,
+  fetchRealRateHistoryMatrix,
   type MarketRatesSnapshot,
+  type MarketRateDay,
 } from '@/services/market';
 import {
   generateMockRateHistory,
@@ -58,6 +59,19 @@ interface ExchangeRateResult {
   changePercent: number;
   trend: 'up' | 'down' | 'flat';
   updatedAt: string;
+}
+
+/** 从逐日全量快照中取出指定货币对的历史（rates 语义：1 单位货币兑 CNY） */
+function historyForPair(
+  days: MarketRateDay[],
+  baseCurrency: string,
+  targetCurrency: string,
+): Array<{ date: string; rate: number }> {
+  const baseKey = baseCurrency.toLowerCase() as keyof MarketRatesSnapshot['rates'];
+  const targetKey = targetCurrency.toLowerCase() as keyof MarketRatesSnapshot['rates'];
+  return days
+    .filter(({ rates }) => rates[baseKey] > 0 && rates[targetKey] > 0)
+    .map(({ date, rates }) => ({ date, rate: +(rates[baseKey] / rates[targetKey]).toFixed(4) }));
 }
 
 /** 由快照换算任意货币对；涨跌以历史首尾为基准 */
@@ -102,7 +116,7 @@ export default function ExchangeSection() {
   const [historyDays, setHistoryDays] = useState(7);
   const [swapTurns, setSwapTurns] = useState(0);
   const [snapshot, setSnapshot] = useState<MarketRatesSnapshot | null>(null);
-  const [history, setHistory] = useState<Array<{ date: string; rate: number }>>([]);
+  const [rateDays, setRateDays] = useState<MarketRateDay[]>([]);
   const requestIdRef = useRef(0);
 
   // 快照加载：真实优先，失败降级 mock；refreshKey / 定时刷新都会重新拉取。
@@ -115,6 +129,7 @@ export default function ExchangeSection() {
     void getRatesData(controller.signal)
       .then((data) => {
         if (requestId !== requestIdRef.current || controller.signal.aborted) return;
+        if (data.source !== 'real') setRateDays([]);
         setSnapshot(data);
         setLoading(false);
       })
@@ -128,25 +143,30 @@ export default function ExchangeSection() {
   }, [refreshKey]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // 历史走势：选择货币对或天数变化时拉取真实历史（仅真实源）
+  // 历史走势：仅天数/刷新变化时拉取逐日全量快照，任意货币对共用同一份数据
   useEffect(() => {
     if (!snapshot || snapshot.source !== 'real') return;
     const requestId = ++requestIdRef.current;
     const controller = new AbortController();
 
-    void fetchRealRateHistory(baseCurrency, targetCurrency, historyDays, controller.signal)
-      .then((points) => {
+    void fetchRealRateHistoryMatrix(historyDays, controller.signal)
+      .then((days) => {
         if (requestId !== requestIdRef.current || controller.signal.aborted) return;
-        setHistory(points);
+        setRateDays(days);
       })
       .catch((error) => {
         if (controller.signal.aborted) return;
         console.warn('[ExchangeSection] 汇率历史拉取失败，走势图留空', error);
-        setHistory([]);
+        setRateDays([]);
       });
 
     return () => controller.abort();
-  }, [snapshot, baseCurrency, targetCurrency, historyDays]);
+  }, [snapshot, historyDays]);
+
+  const selectedHistory = useMemo(
+    () => historyForPair(rateDays, baseCurrency, targetCurrency),
+    [rateDays, baseCurrency, targetCurrency],
+  );
 
   const customRate = useMemo<ExchangeRateResult>(() => {
     if (!snapshot) {
@@ -160,21 +180,24 @@ export default function ExchangeSection() {
         updatedAt: '加载中…',
       };
     }
-    return deriveRate(snapshot, history, baseCurrency, targetCurrency);
-  }, [snapshot, history, baseCurrency, targetCurrency]);
+    return deriveRate(snapshot, selectedHistory, baseCurrency, targetCurrency);
+  }, [snapshot, selectedHistory, baseCurrency, targetCurrency]);
 
   const historyData = useMemo(() => {
-    if (history.length >= 2) return history.map((p) => ({ date: p.date, value: p.rate }));
+    if (selectedHistory.length >= 2) {
+      return selectedHistory.map((p) => ({ date: p.date, value: p.rate }));
+    }
     // 真实历史未就绪（或 mock 源）：回退 mock 历史，锚定当前汇率
     const raw = generateMockRateHistory(baseCurrency, targetCurrency, historyDays, refreshKey, customRate.rate || undefined);
     return raw.map((p) => ({ date: p.date, value: p.rate }));
-  }, [history, baseCurrency, targetCurrency, historyDays, refreshKey, customRate.rate]);
+  }, [selectedHistory, baseCurrency, targetCurrency, historyDays, refreshKey, customRate.rate]);
 
-  // 常用货币对数据
+  // 常用货币对数据（每个货币对各取自己的逐日历史，不共用选中货币对的历史）
   const popularRates = useMemo<IExchangeRate[]>(() => {
     return POPULAR_PAIRS.map((p, i) => {
       if (snapshot) {
-        const derived = deriveRate(snapshot, history, p.base, p.target);
+        const pairHistory = historyForPair(rateDays, p.base, p.target);
+        const derived = deriveRate(snapshot, pairHistory, p.base, p.target);
         return {
           id: `pop-${i}`,
           baseCurrency: p.base,
@@ -199,7 +222,7 @@ export default function ExchangeSection() {
         updatedAt: '',
       };
     });
-  }, [snapshot, history]);
+  }, [snapshot, rateDays]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -218,7 +241,7 @@ export default function ExchangeSection() {
   const parsedAmount = parseFloat(amount);
   const numAmount = Number.isFinite(parsedAmount) ? Math.max(0, parsedAmount) : 0;
   const convertedAmount = numAmount * customRate.rate;
-  const reverseRate = 1 / customRate.rate;
+  const reverseRate = customRate.rate > 0 ? 1 / customRate.rate : 0;
   const reverseAmount = numAmount * reverseRate;
 
   const isUp = customRate.trend === 'up';

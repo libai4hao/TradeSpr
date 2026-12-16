@@ -18,9 +18,9 @@ import { getMarketConfig } from '@/config/market';
 const CURRENCY_CODES = ['usd', 'eur', 'jpy', 'gbp', 'hkd', 'cny', 'aud', 'cad'] as const;
 type CurrencyCode = (typeof CURRENCY_CODES)[number];
 
-/** 单次拉取的全部汇率快照：以 CNY 为基准换算任意货币对 */
+/** 单次拉取的全部汇率快照：统一为「1 单位该货币兑多少 CNY」，任意货币对 = rates[base] / rates[target] */
 export interface MarketRatesSnapshot {
-  /** X CNY = rates[xxx]（即 1 XXX 兑多少 CNY） */
+  /** 1 XXX = rates[xxx] CNY（如 cny = 1、usd ≈ 6.7） */
   rates: Record<CurrencyCode, number>;
   /** 数据日期（YYYY-MM-DD，来自 API） */
   date: string;
@@ -71,7 +71,8 @@ function currencyApiUrl(date: 'latest' | string, currency: string): string {
 
 /**
  * 拉取真实汇率快照。
- * 以 CNY 为基准一次取全 8 种货币，任意货币对 = rates[base] / rates[target]。
+ * currency-api 的 `cny.{code}` 语义是「1 CNY 可兑换多少 code」，
+ * 这里统一取倒数折算为「1 单位 code 兑多少 CNY」，任意货币对 = rates[base] / rates[target]。
  */
 export async function fetchRealRatesSnapshot(signal?: AbortSignal): Promise<MarketRatesSnapshot> {
   throwIfAborted(signal);
@@ -92,7 +93,7 @@ export async function fetchRealRatesSnapshot(signal?: AbortSignal): Promise<Mark
     if (value === null || value <= 0) {
       throw new Error(`currency-api 响应缺少有效汇率: ${code}`);
     }
-    snapshot[code] = value;
+    snapshot[code] = 1 / value;
   }
 
   return {
@@ -103,7 +104,7 @@ export async function fetchRealRatesSnapshot(signal?: AbortSignal): Promise<Mark
   };
 }
 
-/** 拉取指定日期（YYYY-MM-DD）的真实汇率历史，用于走势图 */
+/** 拉取指定日期（YYYY-MM-DD）的真实汇率历史，输出与快照同语义的「1 单位货币兑多少 CNY」 */
 async function fetchRealRateOnDate(date: string, signal?: AbortSignal): Promise<Record<CurrencyCode, number> | null> {
   try {
     const res = await fetch(currencyApiUrl(date, 'cny'), { signal });
@@ -118,7 +119,7 @@ async function fetchRealRateOnDate(date: string, signal?: AbortSignal): Promise<
         valid = false;
         break;
       }
-      day[code] = value;
+      day[code] = 1 / value;
     }
     return valid ? day : null;
   } catch (error) {
@@ -163,9 +164,10 @@ export async function fetchRealGoldSnapshot(
       price: +spotPrice.toFixed(2),
       change: 0,
       changePercent: 0,
-      high: +spotPrice.toFixed(2),
-      low: +spotPrice.toFixed(2),
-      open: +spotPrice.toFixed(2),
+      // currency-api 只有现价没有 OHLC；置为 NaN，由 UI 显示「--」，避免把现价伪装成开/高/低
+      high: Number.NaN,
+      low: Number.NaN,
+      open: Number.NaN,
       updateTime: typeof payload.date === 'string' ? payload.date : formatNow(),
     },
   ];
@@ -179,9 +181,9 @@ export async function fetchRealGoldSnapshot(
       price: +price.toFixed(2),
       change: 0,
       changePercent: 0,
-      high: +price.toFixed(2),
-      low: +price.toFixed(2),
-      open: +price.toFixed(2),
+      high: Number.NaN,
+      low: Number.NaN,
+      open: Number.NaN,
       updateTime: typeof payload.date === 'string' ? payload.date : formatNow(),
     });
   }
@@ -217,11 +219,12 @@ export async function fetchRealGoldHistory(
         const res = await fetch(currencyApiUrl(date, 'xau'), { signal });
         if (!res.ok) return null;
         const payload = (await res.json()) as { date?: unknown; xau?: Record<string, unknown> };
-        const usd = toFiniteNumber(payload.xau?.usd);
-        if (usd === null || usd <= 0) return null;
+        // 与快照同语义：xau.usd = 1 USD 能买多少盎司，取倒数得 USD/oz
+        const xauPerUsd = toFiniteNumber(payload.xau?.usd);
+        if (xauPerUsd === null || xauPerUsd <= 0) return null;
         return {
           date: typeof payload.date === 'string' ? payload.date : date,
-          price: +usd.toFixed(2),
+          price: +(1 / xauPerUsd).toFixed(2),
         };
       } catch (error) {
         if (signal?.aborted) throw error;
@@ -237,15 +240,20 @@ export async function fetchRealGoldHistory(
   return points;
 }
 
+/** 单日全量汇率快照（与 MarketRatesSnapshot.rates 同语义：1 单位货币兑 CNY） */
+export interface MarketRateDay {
+  date: string;
+  rates: Record<CurrencyCode, number>;
+}
+
 /**
- * 汇率历史走势：回看 days 天，逐日取 CNY 基准快照后换算目标货币对。
+ * 拉取近 days 天的逐日全量汇率（1 单位货币兑 CNY）。
+ * 一次拉取即可复用于任意货币对，避免常用货币对列表错用选中货币对的历史。
  */
-export async function fetchRealRateHistory(
-  baseCurrency: string,
-  targetCurrency: string,
+export async function fetchRealRateHistoryMatrix(
   days: number,
   signal?: AbortSignal,
-): Promise<Array<{ date: string; rate: number }>> {
+): Promise<MarketRateDay[]> {
   const dates: string[] = [];
   const today = new Date();
   for (let i = days - 1; i >= 0; i--) {
@@ -257,15 +265,32 @@ export async function fetchRealRateHistory(
   const results = await Promise.all(
     dates.map(async (date) => {
       const day = await fetchRealRateOnDate(date, signal);
-      if (!day) return null;
-      const base = day[baseCurrency.toLowerCase() as CurrencyCode];
-      const target = day[targetCurrency.toLowerCase() as CurrencyCode];
-      if (!base || !target) return null;
-      return { date, rate: +(base / target).toFixed(4) };
+      return day ? { date, rates: day } : null;
     }),
   );
 
-  const points = results.filter((p): p is { date: string; rate: number } => p !== null);
+  const points = results.filter((p): p is MarketRateDay => p !== null);
+  if (points.length < 2) {
+    throw new Error('currency-api 汇率历史数据不足');
+  }
+  return points;
+}
+
+/**
+ * 汇率历史走势：指定货币对（1 base 兑多少 target），由逐日全量表换算。
+ */
+export async function fetchRealRateHistory(
+  baseCurrency: string,
+  targetCurrency: string,
+  days: number,
+  signal?: AbortSignal,
+): Promise<Array<{ date: string; rate: number }>> {
+  const matrix = await fetchRealRateHistoryMatrix(days, signal);
+  const baseKey = baseCurrency.toLowerCase() as CurrencyCode;
+  const targetKey = targetCurrency.toLowerCase() as CurrencyCode;
+  const points = matrix
+    .filter(({ rates }) => rates[baseKey] > 0 && rates[targetKey] > 0)
+    .map(({ date, rates }) => ({ date, rate: +(rates[baseKey] / rates[targetKey]).toFixed(4) }));
   if (points.length < 2) {
     throw new Error('currency-api 汇率历史数据不足');
   }

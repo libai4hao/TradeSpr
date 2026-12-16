@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMarketConfig } from '@/config/market';
 import {
+  fetchRealGoldHistory,
   fetchRealGoldSnapshot,
+  fetchRealRateHistory,
+  fetchRealRateHistoryMatrix,
   fetchRealRatesSnapshot,
   getGoldData,
   getRatesData,
@@ -56,15 +59,15 @@ describe('market service', () => {
     vi.unstubAllEnvs();
   });
 
-  it('汇率快照以 CNY 为基准取全 8 种货币', async () => {
+  it('快照统一折算为 1 单位货币兑 CNY（接口原值 0.1497 取倒数）', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(ratesPayload));
 
     const snapshot = await fetchRealRatesSnapshot();
 
     expect(snapshot.source).toBe('real');
     expect(snapshot.date).toBe('2026-12-13');
-    expect(snapshot.rates.usd).toBeCloseTo(0.1497, 10);
-    expect(snapshot.rates.cny).toBe(1);
+    expect(snapshot.rates.usd).toBeCloseTo(1 / 0.1497, 10);
+    expect(snapshot.rates.cny).toBeCloseTo(1, 10);
     expect(Object.keys(snapshot.rates)).toHaveLength(8);
 
     const url = new URL(String(vi.mocked(fetch).mock.calls[0][0]));
@@ -72,13 +75,17 @@ describe('market service', () => {
     expect(url.pathname).toContain('@latest');
   });
 
-  it('任意货币对 = rates[base] / rates[target]（USD/CNY ≈ 0.1497）', async () => {
+  it('任意货币对 = rates[base] / rates[target]（USD/CNY ≈ 6.68、EUR/USD ≈ 1.0785）', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(ratesPayload));
 
     const snapshot = await fetchRealRatesSnapshot();
-    const usdPerCny = snapshot.rates.usd / snapshot.rates.cny;
+    const usdCny = snapshot.rates.usd / snapshot.rates.cny;
+    const eurUsd = snapshot.rates.eur / snapshot.rates.usd;
 
-    expect(usdPerCny).toBeCloseTo(0.1497, 6);
+    expect(usdCny).toBeCloseTo(6.68, 2);
+    expect(usdCny).toBeGreaterThan(1);
+    expect(eurUsd).toBeCloseTo((1 / 0.1388) / (1 / 0.1497), 3);
+    expect(eurUsd).toBeGreaterThan(1);
   });
 
   it('缺少有效货币字段时抛错（由调用方降级 mock）', async () => {
@@ -110,6 +117,33 @@ describe('market service', () => {
 
     const td = snapshot.prices.find((p) => p.name === '黄金T+D')!;
     expect(td.price).toBeCloseTo(cnyGold.price * 1.006, 1);
+    // 接口不提供 OHLC：置为 NaN，由 UI 显示「--」
+    expect(Number.isNaN(spot.open)).toBe(true);
+    expect(Number.isNaN(spot.high)).toBe(true);
+    expect(Number.isNaN(spot.low)).toBe(true);
+  });
+
+  it('黄金历史：xau.usd 取倒数得到 USD/oz（而不是 0.00）', async () => {
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse(xauPayload));
+
+    const points = await fetchRealGoldHistory(2);
+
+    expect(points).toHaveLength(2);
+    expect(points[0].price).toBeCloseTo(3729.42, 1);
+    expect(points[0].price).toBeGreaterThan(1000);
+  });
+
+  it('汇率历史：逐日归一化后按 base/target 换算（USD/CNY ≈ 6.68）', async () => {
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse(ratesPayload));
+
+    const matrix = await fetchRealRateHistoryMatrix(2);
+    const points = await fetchRealRateHistory('USD', 'CNY', 2);
+
+    expect(matrix).toHaveLength(2);
+    expect(matrix[0].rates.usd).toBeCloseTo(6.68, 2);
+    expect(points).toHaveLength(2);
+    expect(points[0].rate).toBeCloseTo(6.68, 2);
+    expect(points[0].rate).toBeGreaterThan(1);
   });
 
   it('mock source 直接返回模拟数据且不发起 fetch', async () => {

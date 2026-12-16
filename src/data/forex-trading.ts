@@ -556,7 +556,7 @@ export function generateReport(
 ): ISimulationReport {
   const totalTrades = closedTrades.length;
   const winningTrades = closedTrades.filter((t) => t.pnl > 0).length;
-  const losingTrades = closedTrades.filter((t) => t.pnl <= 0).length;
+  const losingTrades = closedTrades.filter((t) => t.pnl < 0).length;
   const winRate = totalTrades > 0 ? (winningTrades / totalTrades) * 100 : 0;
   const totalPnL = account.equity - account.initialBalance;
   const totalReturn = (totalPnL / account.initialBalance) * 100;
