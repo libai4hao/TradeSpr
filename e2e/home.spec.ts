@@ -2,8 +2,9 @@ import { test, expect } from '@playwright/test';
 
 test.describe('TradeSpar 首页', () => {
   test.beforeEach(async ({ page }) => {
-    // 行情 CDN 失败时服务层会降级为本地 mock，保证 E2E 稳定可重复
+    // 行情/汇率数据源失败时服务层会降级为本地 mock，保证 E2E 稳定可重复
     await page.route('https://cdn.jsdelivr.net/**', (route) => route.abort());
+    await page.route('https://api.frankfurter.dev/**', (route) => route.abort());
   });
 
   test('默认进入 FX 模拟并统一品牌信息', async ({ page }) => {

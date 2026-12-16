@@ -13,6 +13,7 @@ export function useGoldMarket(refreshKey: number) {
   const [loading, setLoading] = useState(true);
   const [snapshot, setSnapshot] = useState<MarketGoldSnapshot | null>(null);
   const [spotHistory, setSpotHistory] = useState<Array<{ date: string; price: number }>>([]);
+  const [missingDates, setMissingDates] = useState<string[]>([]);
   const requestIdRef = useRef(0);
 
   // 快照加载：真实优先（XAU 现价 + 国内派生），失败降级 mock。
@@ -25,7 +26,10 @@ export function useGoldMarket(refreshKey: number) {
     void getGoldData(controller.signal, refreshKey)
       .then((data) => {
         if (requestId !== requestIdRef.current || controller.signal.aborted) return;
-        if (data.source !== 'real') setSpotHistory([]);
+        if (data.source !== 'real') {
+          setSpotHistory([]);
+          setMissingDates([]);
+        }
         setSnapshot(data);
         setLoading(false);
       })
@@ -46,14 +50,16 @@ export function useGoldMarket(refreshKey: number) {
     const controller = new AbortController();
 
     void fetchRealGoldHistory(30, controller.signal, snapshot.date)
-      .then((points) => {
+      .then(({ points, missingDates: missing }) => {
         if (requestId !== requestIdRef.current || controller.signal.aborted) return;
         setSpotHistory(points);
+        setMissingDates(missing);
       })
       .catch((error) => {
         if (controller.signal.aborted) return;
         console.warn('[GoldSection] 金价历史拉取失败', error);
         setSpotHistory([]);
+        setMissingDates([]);
       });
 
     return () => controller.abort();
@@ -79,5 +85,5 @@ export function useGoldMarket(refreshKey: number) {
     return snapshot ? snapshot.prices : generateMockGoldPrices(refreshKey);
   }, [snapshot, spotHistory, refreshKey]);
 
-  return { loading, snapshot, spotHistory, goldPrices };
+  return { loading, snapshot, spotHistory, missingDates, goldPrices };
 }

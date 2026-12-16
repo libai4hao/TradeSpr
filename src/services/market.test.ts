@@ -42,6 +42,18 @@ const xauPayload = {
   },
 };
 
+// Frankfurter 时间序列响应：base=CNY 时 rates[date][SYMBOL] 为「1 CNY 兑多少 SYMBOL」
+const frankfurterPayload = {
+  amount: 1,
+  base: 'CNY',
+  start_date: '2026-12-14',
+  end_date: '2026-12-15',
+  rates: {
+    '2026-12-14': { AUD: 0.23, CAD: 0.215, EUR: 0.138, GBP: 0.116, HKD: 1.17, JPY: 24.1, USD: 0.1493 },
+    '2026-12-15': { AUD: 0.2318, CAD: 0.2151, EUR: 0.1386, GBP: 0.1162, HKD: 1.1692, JPY: 24.14, USD: 0.1492 },
+  },
+};
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status });
 }
@@ -50,6 +62,16 @@ function localToday(): string {
   const d = new Date();
   const pad = (n: number) => n.toString().padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function isFrankfurter(input: unknown): boolean {
+  return String(input).includes('api.frankfurter.dev');
+}
+
+/** 模拟按日端点的回包：date 与请求 URL 中的 @YYYY-MM-DD 保持一致 */
+function xauPayloadFor(input: unknown): ReturnType<typeof jsonResponse> {
+  const match = /@(\d{4}-\d{2}-\d{2})/.exec(String(input));
+  return jsonResponse({ ...xauPayload, date: match ? match[1] : xauPayload.date });
 }
 
 describe('market service', () => {
@@ -162,7 +184,7 @@ describe('market service', () => {
     await expect(fetchRealRatesSnapshot()).rejects.toThrow(/缺少有效汇率/);
   });
 
-  it('黄金快照：XAU 现价换算 USD/oz 与 CNY/g，派生国内三品类', async () => {
+  it('黄金快照：XAU 现价换算 USD/oz 与 CNY/g，国内 T+D / 纸黄金标记为估算', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(xauPayload));
 
     const snapshot = await fetchRealGoldSnapshot();
@@ -174,71 +196,134 @@ describe('market service', () => {
     expect(spot.name).toBe('国际现货黄金');
     expect(spot.unit).toBe('美元/盎司');
     expect(spot.price).toBeCloseTo(3713.65, 2);
+    expect(spot.estimated).toBeFalsy();
 
     const cnyGold = snapshot.prices.find((p) => p.name === '人民币计价金价')!;
     expect(cnyGold.unit).toBe('元/克');
     // xau.cny = 24884.53 CNY/oz → /31.1035 g ≈ 800.06 CNY/g
     expect(cnyGold.price).toBeCloseTo(800.06, 1);
+    expect(cnyGold.estimated).toBeFalsy();
 
     const td = snapshot.prices.find((p) => p.name === '黄金T+D')!;
     expect(td.price).toBeCloseTo(cnyGold.price * 1.006, 1);
-    // 接口不提供 OHLC：置为 NaN，由 UI 显示「--」
+    expect(td.estimated).toBe(true);
+
+    const paper = snapshot.prices.find((p) => p.name === '纸黄金')!;
+    expect(paper.price).toBeCloseTo(cnyGold.price * 0.998, 1);
+    expect(paper.estimated).toBe(true);
+
+    // 接口不提供 OHLC：置为 NaN，由 UI 隐藏开/高/低整行
     expect(Number.isNaN(spot.open)).toBe(true);
     expect(Number.isNaN(spot.high)).toBe(true);
     expect(Number.isNaN(spot.low)).toBe(true);
   });
 
   it('黄金历史：xau.usd 直接作为 USD/oz（不再取倒数），日期以 endDate 收尾', async () => {
-    vi.mocked(fetch).mockImplementation(async () => jsonResponse(xauPayload));
+    vi.mocked(fetch).mockImplementation(async (input) => xauPayloadFor(input));
 
-    const points = await fetchRealGoldHistory(2, undefined, '2026-12-12');
+    const result = await fetchRealGoldHistory(2, undefined, '2026-12-12');
 
-    expect(points).toHaveLength(2);
-    expect(points[0].price).toBeCloseTo(3713.65, 2);
-    expect(points[0].price).toBeGreaterThan(1000);
+    expect(result.points).toHaveLength(2);
+    expect(result.missingDates).toEqual([]);
+    expect(result.points[0].price).toBeCloseTo(3713.65, 2);
+    expect(result.points[0].price).toBeGreaterThan(1000);
+    expect(result.points[0].date).toBe('2026-12-11');
+    expect(result.points[1].date).toBe('2026-12-12');
     const urls = vi.mocked(fetch).mock.calls.map(([u]) => String(u));
     expect(urls[0]).toContain('@2026-12-11');
     expect(urls[1]).toContain('@2026-12-12');
   });
 
-  it('汇率历史：逐日归一化后按 base/target 换算（USD/CNY ≈ 6.68），日期以 endDate 收尾', async () => {
-    vi.mocked(fetch).mockImplementation(async () => jsonResponse(ratesPayload));
+  it('黄金历史缺失日期（上游 404）被记入 missingDates 并显式告警', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input).includes('@2026-12-11')) return jsonResponse({ error: 'not found' }, 404);
+      return xauPayloadFor(input);
+    });
+
+    const result = await fetchRealGoldHistory(3, undefined, '2026-12-12');
+
+    expect(result.points).toHaveLength(2);
+    expect(result.missingDates).toEqual(['2026-12-11']);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('404'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('缺少 1 天行情'));
+  });
+
+  it('汇率历史：优先 Frankfurter 一次请求返回区间时间序列并归一化，缺失仅按工作日判断', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(frankfurterPayload));
+
+    const matrix = await fetchRealRateHistoryMatrix(7, undefined, '2026-12-15');
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const url = new URL(String(vi.mocked(fetch).mock.calls[0][0]));
+    expect(url.hostname).toBe('api.frankfurter.dev');
+    expect(url.pathname).toContain('/2026-12-09..2026-12-15');
+    expect(url.searchParams.get('base')).toBe('CNY');
+    expect(url.searchParams.get('symbols')).toBe('USD,EUR,JPY,GBP,HKD,AUD,CAD');
+
+    expect(matrix.days).toHaveLength(2);
+    expect(matrix.days[0].date).toBe('2026-12-14');
+    expect(matrix.days[0].rates.cny).toBe(1);
+    expect(matrix.days[0].rates.usd).toBeCloseTo(1 / 0.1493, 6);
+    expect(matrix.days[1].rates.usd).toBeCloseTo(1 / 0.1492, 6);
+    // 12-12/12-13 为周末不计缺失；12-09 ~ 12-11 三个工作日无报价
+    expect(matrix.missingDates).toEqual(['2026-12-09', '2026-12-10', '2026-12-11']);
+  });
+
+  it('Frankfurter 不可用时回退 currency-api 逐日归一化，日期以 endDate 收尾', async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (isFrankfurter(input)) return jsonResponse({ error: 'bad gateway' }, 502);
+      return jsonResponse(ratesPayload);
+    });
 
     const matrix = await fetchRealRateHistoryMatrix(2, undefined, '2026-12-15');
     const points = await fetchRealRateHistory('USD', 'CNY', 2, undefined, '2026-12-15');
 
-    expect(matrix).toHaveLength(2);
-    expect(matrix[0].rates.usd).toBeCloseTo(6.68, 2);
-    expect(points).toHaveLength(2);
-    expect(points[0].rate).toBeCloseTo(6.68, 2);
-    expect(points[0].rate).toBeGreaterThan(1);
-    expect(matrix[0].date).toBe('2026-12-14');
-    expect(matrix[1].date).toBe('2026-12-15');
+    expect(matrix.days).toHaveLength(2);
+    expect(matrix.days[0].rates.usd).toBeCloseTo(6.68, 2);
+    expect(points.points).toHaveLength(2);
+    expect(points.points[0].rate).toBeCloseTo(6.68, 2);
+    expect(points.points[0].rate).toBeGreaterThan(1);
+    expect(matrix.days[0].date).toBe('2026-12-14');
+    expect(matrix.days[1].date).toBe('2026-12-15');
     const urls = vi.mocked(fetch).mock.calls.map(([u]) => String(u));
     expect(urls.some((u) => u.includes('@2026-12-14'))).toBe(true);
     expect(urls.some((u) => u.includes('@2026-12-15'))).toBe(true);
   });
 
-  it('任何日期按日缓存：重叠窗口与重复拉取不重复请求', async () => {
-    vi.mocked(fetch).mockImplementation(async () => jsonResponse(ratesPayload));
+  it('currency-api 逐日回退路径：按日缓存（含持久化到 localStorage），重叠窗口不重复请求', async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    });
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (isFrankfurter(input)) return jsonResponse({ error: 'bad gateway' }, 502);
+      return jsonResponse(ratesPayload);
+    });
 
     const first = await fetchRealRateHistoryMatrix(3, undefined, '2026-12-15');
-    expect(first).toHaveLength(3);
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(first.days).toHaveLength(3);
+    const callsAfterFirst = vi.mocked(fetch).mock.calls.length;
+    expect(callsAfterFirst).toBe(4); // 1 次 Frankfurter 失败 + 3 天逐日
+    expect(store.size).toBe(1);
+    expect(JSON.parse(store.get('tradespar:market-history-cache:v1')!)).toHaveProperty('rate:2026-12-15');
 
     const overlap = await fetchRealRateHistoryMatrix(2, undefined, '2026-12-15');
-    expect(overlap).toHaveLength(2);
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(overlap.days).toHaveLength(2);
+    // 仅多一次 Frankfurter 探测，逐日历史全部命中缓存
+    expect(vi.mocked(fetch).mock.calls.length).toBe(callsAfterFirst + 1);
 
     await fetchRealRateHistory('USD', 'CNY', 3, undefined, '2026-12-15');
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(fetch).mock.calls.length).toBe(callsAfterFirst + 2);
   });
 
   it('黄金历史按日缓存：重复拉取不重复请求', async () => {
-    vi.mocked(fetch).mockImplementation(async () => jsonResponse(xauPayload));
+    vi.mocked(fetch).mockImplementation(async (input) => xauPayloadFor(input));
 
     const first = await fetchRealGoldHistory(2, undefined, '2026-12-12');
-    expect(first).toHaveLength(2);
+    expect(first.points).toHaveLength(2);
     expect(fetch).toHaveBeenCalledTimes(2);
 
     const second = await fetchRealGoldHistory(2, undefined, '2026-12-12');

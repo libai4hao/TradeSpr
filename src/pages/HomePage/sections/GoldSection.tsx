@@ -25,6 +25,8 @@ function GoldCard({ price, index, historyData }: { price: IGoldPrice; index: num
   const isDown = price.change < 0;
   const TrendIcon = isUp ? TrendingUp : isDown ? TrendingDown : Minus;
   const trendColor = isUp ? '#e11d48' : isDown ? '#059669' : '#94a3b8'; // 涨红跌绿，持平中性
+  // 真实源不提供 OHLC（NaN）：整行隐藏，不留一排 "--"
+  const hasOhlc = Number.isFinite(price.open) || Number.isFinite(price.high) || Number.isFinite(price.low);
 
   return (
     <motion.div
@@ -42,11 +44,21 @@ function GoldCard({ price, index, historyData }: { price: IGoldPrice; index: num
       />
       <div className="flex items-start justify-between mb-3">
         <div>
-          <h3 className="text-sm font-semibold text-foreground">{price.name}</h3>
+          <div className="flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold text-foreground">{price.name}</h3>
+            {price.estimated && (
+              <span
+                className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-700 ring-1 ring-inset ring-amber-500/25"
+                title="由人民币金价乘以固定系数估算，并非实时报价"
+              >
+                估算
+              </span>
+            )}
+          </div>
           <p className="text-xs text-muted-foreground mt-0.5">{price.unit}</p>
         </div>
         <div
-          className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${
+          className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${
             isUp
               ? 'bg-rose-500/10 text-rose-600'
               : isDown
@@ -55,7 +67,7 @@ function GoldCard({ price, index, historyData }: { price: IGoldPrice; index: num
           }`}
         >
           <TrendIcon className="size-3" />
-          {isUp ? '+' : ''}
+          30日 {isUp ? '+' : ''}
           {price.changePercent.toFixed(2)}%
         </div>
       </div>
@@ -84,6 +96,7 @@ function GoldCard({ price, index, historyData }: { price: IGoldPrice; index: num
           ) : (
             <Minus className="size-3 inline mr-0.5" />
           )}
+          <span className="text-xs text-muted-foreground mr-1">30日区间</span>
           {price.change > 0 ? '+' : ''}
           {price.change.toFixed(2)}
         </div>
@@ -94,26 +107,28 @@ function GoldCard({ price, index, historyData }: { price: IGoldPrice; index: num
         <MiniTrendChart data={historyData} color={trendColor} height={50} trend={isUp ? 'up' : isDown ? 'down' : 'flat'} />
       </div>
 
-      <div className="grid grid-cols-3 gap-2 pt-3 border-t border-border/30">
-        <div>
-          <div className="text-[11px] text-muted-foreground">开盘</div>
-          <div className="text-sm font-medium tabular-nums mt-0.5">
-            {Number.isFinite(price.open) ? price.open.toFixed(2) : '--'}
+      {hasOhlc && (
+        <div className="grid grid-cols-3 gap-2 pt-3 border-t border-border/30">
+          <div>
+            <div className="text-[11px] text-muted-foreground">开盘</div>
+            <div className="text-sm font-medium tabular-nums mt-0.5">
+              {Number.isFinite(price.open) ? price.open.toFixed(2) : '--'}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-muted-foreground">最高</div>
+            <div className="text-sm font-medium tabular-nums mt-0.5 text-rose-600">
+              {Number.isFinite(price.high) ? price.high.toFixed(2) : '--'}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-muted-foreground">最低</div>
+            <div className="text-sm font-medium tabular-nums mt-0.5 text-emerald-600">
+              {Number.isFinite(price.low) ? price.low.toFixed(2) : '--'}
+            </div>
           </div>
         </div>
-        <div>
-          <div className="text-[11px] text-muted-foreground">最高</div>
-          <div className="text-sm font-medium tabular-nums mt-0.5 text-rose-600">
-            {Number.isFinite(price.high) ? price.high.toFixed(2) : '--'}
-          </div>
-        </div>
-        <div>
-          <div className="text-[11px] text-muted-foreground">最低</div>
-          <div className="text-sm font-medium tabular-nums mt-0.5 text-emerald-600">
-            {Number.isFinite(price.low) ? price.low.toFixed(2) : '--'}
-          </div>
-        </div>
-      </div>
+      )}
     </motion.div>
   );
 }
@@ -121,7 +136,7 @@ function GoldCard({ price, index, historyData }: { price: IGoldPrice; index: num
 export default function GoldSection() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
-  const { loading, snapshot, spotHistory, goldPrices } = useGoldMarket(refreshKey);
+  const { loading, snapshot, spotHistory, missingDates, goldPrices } = useGoldMarket(refreshKey);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -151,7 +166,7 @@ export default function GoldSection() {
             <div>
               <CardTitle className="text-lg font-semibold">黄金价格</CardTitle>
               <p className="text-xs text-muted-foreground">
-                {snapshot?.source === 'real' ? '真实金价 · 多品类走势追踪' : '模拟金价 · 多品类走势追踪'}
+                {snapshot?.source === 'real' ? '真实现货 · 国内品类为估算' : '模拟金价 · 多品类走势追踪'}
               </p>
             </div>
           </div>
@@ -233,8 +248,24 @@ export default function GoldSection() {
                   })}
                 </div>
 
-                <div className="text-xs text-muted-foreground text-right">
-                  更新于 {goldPrices[0]?.updateTime ?? '--'}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <div className="space-y-0.5">
+                    {snapshot?.source === 'mock' && (
+                      <div className="text-amber-700">
+                        当前展示模拟数据（真实数据源不可用或已配置为模拟源）
+                      </div>
+                    )}
+                    {missingDates.length > 0 && (
+                      <div>
+                        历史数据缺失 {missingDates.length} 天（
+                        {missingDates.slice(0, 3).join('、')}
+                        {missingDates.length > 3 ? ' 等' : ''}）
+                      </div>
+                    )}
+                  </div>
+                  <div className="ml-auto text-right">
+                    更新于 {goldPrices[0]?.updateTime ?? '--'}
+                  </div>
                 </div>
               </motion.div>
             )}

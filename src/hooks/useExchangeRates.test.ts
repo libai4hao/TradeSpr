@@ -49,9 +49,12 @@ describe('useExchangeRates', () => {
     cleanup();
   });
 
-  it('真实源：按归一化汇率换算，常用货币对各用各自的历史涨跌', async () => {
+  it('真实源：按归一化汇率换算，常用货币对各用各自的历史涨跌，透传缺失日期', async () => {
     vi.mocked(getRatesData).mockResolvedValue(realSnapshot());
-    vi.mocked(fetchRealRateHistoryMatrix).mockResolvedValue(historyDays);
+    vi.mocked(fetchRealRateHistoryMatrix).mockResolvedValue({
+      days: historyDays,
+      missingDates: ['2026-12-10'],
+    });
 
     const { result } = renderHook(() => useExchangeRates(7, 0));
 
@@ -59,6 +62,7 @@ describe('useExchangeRates', () => {
     await waitFor(() => expect(result.current.popularRates[1].change).toBeCloseTo(0.4, 4));
 
     expect(result.current.loading).toBe(false);
+    expect(result.current.missingDates).toEqual(['2026-12-10']);
     expect(fetchRealRateHistoryMatrix).toHaveBeenCalledWith(7, expect.anything(), '2026-12-15');
     expect(result.current.historyData).toHaveLength(2);
     expect(result.current.customRate.change).toBeCloseTo(0.18, 4);
@@ -83,7 +87,7 @@ describe('useExchangeRates', () => {
 
   it('交换货币后汇率取倒数（USD/CNY ↔ CNY/USD）', async () => {
     vi.mocked(getRatesData).mockResolvedValue(realSnapshot());
-    vi.mocked(fetchRealRateHistoryMatrix).mockResolvedValue(historyDays);
+    vi.mocked(fetchRealRateHistoryMatrix).mockResolvedValue({ days: historyDays, missingDates: [] });
 
     const { result } = renderHook(() => useExchangeRates(7, 0));
     await waitFor(() => expect(result.current.customRate.rate).toBeCloseTo(6.68, 4));
@@ -104,7 +108,10 @@ describe('useExchangeRates', () => {
         source: 'mock',
         fetchedAt: new Date('2026-12-16T08:00:00Z'),
       });
-    vi.mocked(fetchRealRateHistoryMatrix).mockResolvedValue(historyDays);
+    vi.mocked(fetchRealRateHistoryMatrix).mockResolvedValue({
+      days: historyDays,
+      missingDates: ['2026-12-10'],
+    });
 
     const { result, rerender } = renderHook(({ refreshKey }) => useExchangeRates(7, refreshKey), {
       initialProps: { refreshKey: 0 },
@@ -117,7 +124,8 @@ describe('useExchangeRates', () => {
     await waitFor(() => expect(result.current.snapshot?.source).toBe('mock'));
     expect(fetchRealRateHistoryMatrix).toHaveBeenCalledTimes(1);
     expect(result.current.customRate.rate).toBeCloseTo(6.68, 4);
-    // 降级 mock 后仍应展示模拟涨跌（不再静默归零）
+    // 降级 mock 后仍应展示模拟涨跌（不再静默归零），并清空缺失日期
+    expect(result.current.missingDates).toEqual([]);
     expect(result.current.customRate.change).not.toBe(0);
     expect(result.current.customRate.trend).not.toBe('flat');
     expect(result.current.historyData).toHaveLength(7);

@@ -95,6 +95,7 @@ export default function WeatherSection({
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [weatherData, setWeatherData] = useState<WeatherServiceResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const requestIdRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
   const searchId = useId();
@@ -110,6 +111,7 @@ export default function WeatherSection({
     controller: AbortController,
   ) => {
     setLoading(true);
+    setError(null);
     const isCurrentRequest = () =>
       requestId === requestIdRef.current && !controller.signal.aborted;
 
@@ -117,10 +119,12 @@ export default function WeatherSection({
       const data = await getWeatherData(targetCity, key, controller.signal);
       if (!isCurrentRequest()) return;
       setWeatherData(data);
+      setError(null);
       onWeatherDataChange?.(data);
     } catch (error) {
       if (!isCurrentRequest()) return;
       console.error('[WeatherSection] 获取天气数据失败', error);
+      setError('天气数据加载失败，请检查网络后重试');
     } finally {
       if (isCurrentRequest()) setLoading(false);
     }
@@ -195,6 +199,7 @@ export default function WeatherSection({
   const forecast = hasCurrentCityData ? weatherData.forecast : [];
   const source = hasCurrentCityData ? weatherData.source : 'mock';
   const fetchedAt = hasCurrentCityData ? weatherData.fetchedAt : null;
+  const configSource = getWeatherConfig().source;
 
   // 当数据未就绪时显示骨架屏
   const WeatherIcon = weather ? (WEATHER_ICONS[weather.condition] ?? Sun) : Sun;
@@ -286,6 +291,9 @@ export default function WeatherSection({
                     {weatherSummary}
                   </p>
                 )}
+                {!loading && error && !weather && (
+                  <p className="text-xs text-destructive mt-0.5">天气数据加载失败，请展开后重试</p>
+                )}
               </div>
             </div>
 
@@ -365,6 +373,42 @@ export default function WeatherSection({
                       transition={{ duration: 0.3 }}
                       className="space-y-4"
                     >
+                      {/* 错误态 / 降级提示：真实源失败时明确告知并可一键重试 */}
+                      {error && !weather && (
+                        <div
+                          role="alert"
+                          className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-xs text-destructive"
+                        >
+                          <span>{error}</span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={handleRefresh}
+                            className="h-7 shrink-0 text-xs"
+                          >
+                            重试
+                          </Button>
+                        </div>
+                      )}
+                      {weather && source === 'mock' && configSource === 'real' && (
+                        <div
+                          role="status"
+                          className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-700"
+                        >
+                          <span>真实天气数据源暂不可用（或请求超时），已回退为模拟数据</span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={handleRefresh}
+                            className="h-7 shrink-0 text-xs"
+                          >
+                            重试
+                          </Button>
+                        </div>
+                      )}
+
                       {/* 搜索框 + 热门城市 */}
                       <div className="space-y-3">
                         <form onSubmit={handleSearch} className="relative">

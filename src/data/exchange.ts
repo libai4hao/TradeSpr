@@ -40,22 +40,22 @@ const CURRENCY_NAMES: Record<string, string> = {
   KRW: '韩元',
 };
 
-// 各货币对基准汇率（相对真实值近似）
+// 各货币对基准汇率（对齐 2026-12 真实行情量级，降级 mock 时不出现汇率断层）
 const BASE_RATES: Record<string, number> = {
-  'USD-CNY': 7.2456,
-  'EUR-CNY': 7.8932,
-  'JPY-CNY': 0.0486,
-  'GBP-CNY': 9.1234,
-  'HKD-CNY': 0.9285,
-  'AUD-CNY': 4.762,
-  'CAD-CNY': 5.3218,
+  'USD-CNY': 6.7008,
+  'EUR-CNY': 7.215,
+  'JPY-CNY': 0.041419,
+  'GBP-CNY': 8.6082,
+  'HKD-CNY': 0.8553,
+  'AUD-CNY': 4.3148,
+  'CAD-CNY': 4.6484,
   'SGD-CNY': 5.38,
   'KRW-CNY': 0.0053,
-  'USD-EUR': 0.918,
-  'USD-JPY': 149.0,
-  'USD-GBP': 0.794,
-  'EUR-USD': 1.089,
-  'GBP-USD': 1.259,
+  'USD-EUR': 0.9287,
+  'USD-JPY': 161.78,
+  'USD-GBP': 0.7784,
+  'EUR-USD': 1.0767,
+  'GBP-USD': 1.2846,
 };
 
 function formatTime(date: Date): string {
@@ -100,10 +100,19 @@ export function generateMockExchangeRate(
   const rand = seededRandom(seed);
 
   // ±0.8% 波动
-  const fluctuation = baseCurrency === targetCurrency ? 0 : (rand() - 0.5) * 0.016;
-  const rate = baseRate * (1 + fluctuation);
-  const change = rate - baseRate;
-  const changePercent = (change / baseRate) * 100;
+  const isSameCurrency = baseCurrency === targetCurrency;
+  const fluctuation = isSameCurrency ? 0 : (rand() - 0.5) * 0.016;
+  const rate = roundRate(baseRate * (1 + fluctuation));
+
+  // 与真实源同口径：涨跌为近 7 天区间首尾变化（模拟历史尾点锚定当前汇率）；同币种恒为持平
+  let change = 0;
+  let changePercent = 0;
+  if (!isSameCurrency) {
+    const history = generateMockRateHistory(baseCurrency, targetCurrency, 7, refreshKey, rate);
+    const first = history[0]?.rate ?? rate;
+    change = roundRate(rate - first);
+    changePercent = first > 0 ? +(((rate - first) / first) * 100).toFixed(2) : 0;
+  }
   const trend: 'up' | 'down' | 'flat' = change > 0 ? 'up' : change < 0 ? 'down' : 'flat';
 
   const baseName = CURRENCY_NAMES[baseCurrency] ?? baseCurrency;
@@ -114,9 +123,9 @@ export function generateMockExchangeRate(
     baseCurrency,
     targetCurrency,
     pair: `${baseName}/${targetName}`,
-    rate: roundRate(rate),
-    change: roundRate(change),
-    changePercent: +changePercent.toFixed(2),
+    rate,
+    change,
+    changePercent,
     trend,
     updatedAt: formatTime(new Date()),
   };

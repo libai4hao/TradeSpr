@@ -94,6 +94,7 @@ export function useExchangeRates(historyDays: number, refreshKey: number) {
   const [loading, setLoading] = useState(true);
   const [snapshot, setSnapshot] = useState<MarketRatesSnapshot | null>(null);
   const [rateDays, setRateDays] = useState<MarketRateDay[]>([]);
+  const [missingDates, setMissingDates] = useState<string[]>([]);
   const requestIdRef = useRef(0);
 
   // 快照加载：真实优先，失败降级 mock；refreshKey / 定时刷新都会重新拉取。
@@ -106,7 +107,10 @@ export function useExchangeRates(historyDays: number, refreshKey: number) {
     void getRatesData(controller.signal)
       .then((data) => {
         if (requestId !== requestIdRef.current || controller.signal.aborted) return;
-        if (data.source !== 'real') setRateDays([]);
+        if (data.source !== 'real') {
+          setRateDays([]);
+          setMissingDates([]);
+        }
         setSnapshot(data);
         setLoading(false);
       })
@@ -127,14 +131,16 @@ export function useExchangeRates(historyDays: number, refreshKey: number) {
     const controller = new AbortController();
 
     void fetchRealRateHistoryMatrix(historyDays, controller.signal, snapshot.date)
-      .then((days) => {
+      .then(({ days, missingDates: missing }) => {
         if (requestId !== requestIdRef.current || controller.signal.aborted) return;
         setRateDays(days);
+        setMissingDates(missing);
       })
       .catch((error) => {
         if (controller.signal.aborted) return;
         console.warn('[ExchangeSection] 汇率历史拉取失败，走势图回退模拟走势', error);
         setRateDays([]);
+        setMissingDates([]);
       });
 
     return () => controller.abort();
@@ -234,5 +240,6 @@ export function useExchangeRates(historyDays: number, refreshKey: number) {
     customRate,
     historyData,
     popularRates,
+    missingDates,
   };
 }

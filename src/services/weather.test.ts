@@ -180,7 +180,12 @@ describe('weather service', () => {
     expect(forecastUrl.searchParams.get('daily')).toBe(
       'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
     );
-    expect(fetchMock.mock.calls[0][1]?.signal).toBe(controller.signal);
+    // 请求信号叠加了统一超时，不再是调用方 signal 本体，但仍受调用方取消控制
+    const requestSignal = fetchMock.mock.calls[0][1]?.signal;
+    expect(requestSignal).toBeInstanceOf(AbortSignal);
+    expect(requestSignal?.aborted).toBe(false);
+    controller.abort();
+    expect(requestSignal?.aborted).toBe(true);
 
     const airQualityUrl = new URL(String(fetchMock.mock.calls[1][0]));
     expect(airQualityUrl.searchParams.get('current')).toBe('us_aqi');

@@ -11,6 +11,8 @@ export interface IGoldPrice {
   low: number;
   open: number;
   updateTime: string;
+  /** 估算值标记（真实源的黄金 T+D / 纸黄金由现货价乘固定系数派生，并非真实报价） */
+  estimated?: boolean;
 }
 
 export interface IGoldHistoryPoint {
@@ -18,11 +20,12 @@ export interface IGoldHistoryPoint {
   price: number;
 }
 
+// 基准价对齐真实行情量级（2026-12 实测 ≈3713.65 美元/盎司、800.06 元/克），降级 mock 时不出现价格断层
 const GOLD_BASE: Array<{ name: string; unit: string; basePrice: number }> = [
-  { name: '国际现货黄金', unit: '美元/盎司', basePrice: 2345.68 },
-  { name: '人民币计价金价', unit: '元/克', basePrice: 568.25 },
-  { name: '黄金T+D', unit: '元/克', basePrice: 571.8 },
-  { name: '纸黄金', unit: '元/克', basePrice: 566.5 },
+  { name: '国际现货黄金', unit: '美元/盎司', basePrice: 3713.65 },
+  { name: '人民币计价金价', unit: '元/克', basePrice: 800.06 },
+  { name: '黄金T+D', unit: '元/克', basePrice: 804.86 },
+  { name: '纸黄金', unit: '元/克', basePrice: 798.46 },
 ];
 
 function formatTime(date: Date): string {
@@ -50,25 +53,27 @@ export function generateMockGoldPrices(refreshKey: number = 0): IGoldPrice[] {
 
     // ±0.6% 波动
     const fluctuation = (rand() - 0.5) * 0.012;
-    const price = item.basePrice * (1 + fluctuation);
-    const open = item.basePrice * (1 + (rand() - 0.55) * 0.006);
-    const change = price - open;
-    const changePercent = (change / open) * 100;
-    const high = Math.max(price, open) * (1 + rand() * 0.004);
-    const low = Math.min(price, open) * (1 - rand() * 0.004);
+    const price = +(item.basePrice * (1 + fluctuation)).toFixed(2);
+    const open = +(item.basePrice * (1 + (rand() - 0.55) * 0.006)).toFixed(2);
+    const high = +(Math.max(price, open) * (1 + rand() * 0.004)).toFixed(2);
+    const low = +(Math.min(price, open) * (1 - rand() * 0.004)).toFixed(2);
 
-    const decimals = item.basePrice > 1000 ? 2 : 2;
+    // 与真实源同口径：涨跌为近 30 天区间首尾变化（模拟历史尾点锚定当前价）
+    const history = generateMockGoldHistory(idx, 30, refreshKey, price);
+    const first = history[0]?.price ?? open;
+    const change = +(price - first).toFixed(2);
+    const changePercent = first > 0 ? +(((price - first) / first) * 100).toFixed(2) : 0;
 
     return {
       id: `gold-${idx}-${refreshKey}`,
       name: item.name,
       unit: item.unit,
-      price: +price.toFixed(decimals),
-      change: +change.toFixed(decimals),
-      changePercent: +changePercent.toFixed(2),
-      high: +high.toFixed(decimals),
-      low: +low.toFixed(decimals),
-      open: +open.toFixed(decimals),
+      price,
+      change,
+      changePercent,
+      high,
+      low,
+      open,
       updateTime: formatTime(new Date()),
     };
   });
@@ -80,7 +85,7 @@ export function generateMockGoldHistory(
   refreshKey: number = 0,
   currentPrice?: number,
 ): IGoldHistoryPoint[] {
-  const basePrice = GOLD_BASE[index]?.basePrice ?? 2345.68;
+  const basePrice = GOLD_BASE[index]?.basePrice ?? 3713.65;
   const seed = index * 100 + refreshKey * 13;
   const rand = seededRandom(seed);
 
@@ -115,36 +120,48 @@ export const MOCK_GOLD_PRICES: IGoldPrice[] = [
     id: '1',
     name: '国际现货黄金',
     unit: '美元/盎司',
-    price: 2345.68,
+    price: 3713.65,
     change: 12.35,
-    changePercent: 0.53,
-    high: 2352.1,
-    low: 2330.2,
-    open: 2333.33,
-    updateTime: '2024-01-15 14:30:00',
+    changePercent: 0.33,
+    high: 3722.1,
+    low: 3700.2,
+    open: 3701.3,
+    updateTime: '2026-12-15 14:30:00',
   },
   {
     id: '2',
     name: '人民币计价金价',
     unit: '元/克',
-    price: 568.25,
+    price: 800.06,
     change: -2.15,
-    changePercent: -0.38,
-    high: 572.8,
-    low: 565.3,
-    open: 570.4,
-    updateTime: '2024-01-15 14:30:00',
+    changePercent: -0.27,
+    high: 804.8,
+    low: 796.3,
+    open: 802.4,
+    updateTime: '2026-12-15 14:30:00',
   },
   {
     id: '3',
     name: '黄金T+D',
     unit: '元/克',
-    price: 571.8,
+    price: 804.86,
     change: 3.6,
-    changePercent: 0.63,
-    high: 575.0,
-    low: 567.5,
-    open: 568.2,
-    updateTime: '2024-01-15 14:30:00',
+    changePercent: 0.45,
+    high: 808.0,
+    low: 800.5,
+    open: 801.2,
+    updateTime: '2026-12-15 14:30:00',
+  },
+  {
+    id: '4',
+    name: '纸黄金',
+    unit: '元/克',
+    price: 798.46,
+    change: -1.85,
+    changePercent: -0.23,
+    high: 803.0,
+    low: 795.5,
+    open: 800.3,
+    updateTime: '2026-12-15 14:30:00',
   },
 ];

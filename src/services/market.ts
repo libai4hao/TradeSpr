@@ -1,7 +1,7 @@
 /**
  * 汇率 / 黄金行情服务层
  * 默认使用真实数据（免费无 Key API，浏览器直连）：
- * - 汇率：fawazahmed0/currency-api（jsDelivr CDN，含历史日期端点，CORS 开放）
+ * - 汇率：fawazahmed0/currency-api（现价快照，jsDelivr CDN）+ Frankfurter（ECB 时间序列，一次请求拉全区间）
  * - 黄金：currency-api 的 XAU 贵金属数据（现价 + 历史）；国内三品类由人民币金价 × 固定溢价派生
  * 真实请求失败时由调用方降级为 src/data 下的 mock。
  */
@@ -14,6 +14,7 @@ import {
   type IGoldPrice,
 } from '@/data/gold';
 import { getMarketConfig } from '@/config/market';
+import { withTimeout } from '@/lib/fetch-timeout';
 
 /** 汇率模块支持的 8 种货币（与 ExchangeSection 的 CURRENCIES 一致，小写） */
 const CURRENCY_CODES = ['usd', 'eur', 'jpy', 'gbp', 'hkd', 'cny', 'aud', 'cad'] as const;
@@ -38,31 +39,97 @@ export interface MarketGoldSnapshot {
   fetchedAt: Date;
 }
 
+/** 单日全量汇率快照（与 MarketRatesSnapshot.rates 同语义：1 单位货币兑 CNY） */
+export interface MarketRateDay {
+  date: string;
+  rates: Record<CurrencyCode, number>;
+}
+
+/** 汇率历史矩阵：逐日数据 + 缺失日期（上游 404 / 无报价） */
+export interface RateHistoryMatrix {
+  days: MarketRateDay[];
+  missingDates: string[];
+}
+
+/** 黄金历史走势：逐日现货价 + 缺失日期（上游 404 / 无报价） */
+export interface GoldHistoryPoint {
+  date: string;
+  price: number;
+}
+
+export interface GoldHistoryResult {
+  points: GoldHistoryPoint[];
+  missingDates: string[];
+}
+
 /** 金衡盎司 → 克 */
 const TROY_OUNCE_GRAMS = 31.1034768;
 
-/** 历史逐日请求并发上限，避免一次 30 天窗口对 CDN 发起突发并发 */
+/** 历史逐日请求并发上限（仅 currency-api 逐日回退路径使用） */
 const HISTORY_CONCURRENCY = 6;
 
-/** 历史行情按日缓存：历史日期数据不可变，跨 Tab 重挂载与重叠窗口复用，避免重复请求；超出上限按 FIFO 淘汰 */
+/** Frankfurter（ECB 参考汇率，CORS 开放）时间序列接口，一次请求返回区间内全部交易日 */
+const FRANKFURTER_API = 'https://api.frankfurter.dev/v1';
+/** 除 CNY 基准外的 7 个币种 */
+const FRANKFURTER_SYMBOLS = ['USD', 'EUR', 'JPY', 'GBP', 'HKD', 'AUD', 'CAD'] as const;
+
+/** 历史行情按日缓存：历史日期数据不可变，跨 Tab / 刷新 / 重新访问复用；超出上限按 FIFO 淘汰，并持久化到 localStorage */
 const historyDayCache = new Map<string, unknown>();
 const HISTORY_CACHE_MAX = 512;
+const HISTORY_CACHE_STORAGE_KEY = 'tradespar:market-history-cache:v1';
+let cacheHydrated = false;
+
+function hydrateHistoryCache(): void {
+  if (cacheHydrated) return;
+  cacheHydrated = true;
+  try {
+    const raw = globalThis.localStorage?.getItem(HISTORY_CACHE_STORAGE_KEY);
+    if (!raw) return;
+    const stored = JSON.parse(raw) as Record<string, unknown>;
+    for (const [key, value] of Object.entries(stored)) {
+      if (historyDayCache.size >= HISTORY_CACHE_MAX) break;
+      historyDayCache.set(key, value);
+    }
+  } catch {
+    // 存储不可用或内容损坏：仅使用内存缓存
+  }
+}
+
+function persistHistoryCache(): void {
+  try {
+    globalThis.localStorage?.setItem(
+      HISTORY_CACHE_STORAGE_KEY,
+      JSON.stringify(Object.fromEntries(historyDayCache)),
+    );
+  } catch {
+    // 隐私模式或配额不足：持久化失败不影响本次会话
+  }
+}
 
 export function clearMarketCache(): void {
   historyDayCache.clear();
+  cacheHydrated = true;
+  try {
+    globalThis.localStorage?.removeItem(HISTORY_CACHE_STORAGE_KEY);
+  } catch {
+    // 存储不可用：忽略
+  }
 }
 
 function readHistoryCache<T>(key: string): { hit: true; value: T } | { hit: false } {
+  hydrateHistoryCache();
   if (!historyDayCache.has(key)) return { hit: false };
   return { hit: true, value: historyDayCache.get(key) as T };
 }
 
 function writeHistoryCache(key: string, value: unknown): void {
+  hydrateHistoryCache();
   if (!historyDayCache.has(key) && historyDayCache.size >= HISTORY_CACHE_MAX) {
     const oldest = historyDayCache.keys().next().value;
     if (oldest !== undefined) historyDayCache.delete(oldest);
   }
   historyDayCache.set(key, value);
+  persistHistoryCache();
 }
 
 /** 保持结果顺序的并发池 */
@@ -85,12 +152,15 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
-/** 国内三品类相对国际现货的固定价差系数（人民币元/克，模拟国内升水与做市价差） */
-const CNY_GOLD_PREMIUM: Record<string, number> = {
-  '人民币计价金价': 1.0,
-  '黄金T+D': 1.006,
-  '纸黄金': 0.998,
-};
+/**
+ * 国内三品类相对国际现货的价差系数（人民币元/克）：
+ * 人民币计价金价 = xau.cny / 克重；黄金T+D、纸黄金为在人民币金价上乘固定系数的**估算值**。
+ */
+const CNY_GOLD_PREMIUM: Array<{ name: string; factor: number; estimated: boolean }> = [
+  { name: '人民币计价金价', factor: 1.0, estimated: false },
+  { name: '黄金T+D', factor: 1.006, estimated: true },
+  { name: '纸黄金', factor: 0.998, estimated: true },
+];
 
 function toFiniteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
@@ -130,6 +200,13 @@ function isDateString(value: unknown): value is string {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
 
+/** 周一至周五（ECB 仅工作日报价） */
+function isWeekday(date: string): boolean {
+  const [y, m, d] = date.split('-').map(Number);
+  const day = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return day >= 1 && day <= 5;
+}
+
 /** 生成以 endDate 结尾（含）的连续 days 个日期；按 UTC 纯日历运算，不受本地时区影响 */
 function dateStringsEndingAt(endDate: string, days: number): string[] {
   const [y, m, d] = endDate.split('-').map(Number);
@@ -149,15 +226,15 @@ async function fetchCurrencySnapshotPayload(
 ): Promise<unknown> {
   throwIfAborted(signal);
   try {
-    const todayRes = await fetch(currencyApiUrl(todayStr(), currency), { signal });
+    const todayRes = await fetch(currencyApiUrl(todayStr(), currency), { signal: withTimeout(signal) });
     if (todayRes.ok) return await todayRes.json();
   } catch (error) {
     const isAbort =
       signal?.aborted || (error as { name?: unknown } | null)?.name === 'AbortError';
     if (isAbort) throw error;
-    // 当天端点网络异常（如 CDN 连接被重置/关闭）时继续尝试 @latest，避免直接降级 mock
+    // 当天端点网络异常/超时（如 CDN 连接被重置/关闭）时继续尝试 @latest，避免直接降级 mock
   }
-  const latestRes = await fetch(currencyApiUrl('latest', currency), { signal });
+  const latestRes = await fetch(currencyApiUrl('latest', currency), { signal: withTimeout(signal) });
   throwIfFailed(latestRes, label);
   return latestRes.json();
 }
@@ -202,8 +279,9 @@ async function fetchRealRateOnDate(date: string, signal?: AbortSignal): Promise<
   if (cached.hit) return cached.value;
 
   try {
-    const res = await fetch(currencyApiUrl(date, 'cny'), { signal });
+    const res = await fetch(currencyApiUrl(date, 'cny'), { signal: withTimeout(signal) });
     if (res.status === 404) {
+      console.warn(`[MarketService] 汇率历史上游 404，跳过该日: ${date}`);
       // 已过去的日期缺失属于上游永久缺口，缓存 null 避免重复 404；当天仍可稍后重试
       if (date < todayStr()) writeHistoryCache(cacheKey, null);
       return null;
@@ -224,6 +302,54 @@ async function fetchRealRateOnDate(date: string, signal?: AbortSignal): Promise<
     if (!valid) return null;
     writeHistoryCache(cacheKey, day);
     return day;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return null;
+  }
+}
+
+function frankfurterHistoryUrl(startDate: string, endDate: string): string {
+  const symbols = FRANKFURTER_SYMBOLS.join(',');
+  return `${FRANKFURTER_API}/${startDate}..${endDate}?base=CNY&symbols=${symbols}`;
+}
+
+/**
+ * 一次请求拉取汇率区间时间序列（ECB 仅工作日报价）。
+ * 接口语义与 currency-api 相同（1 CNY 兑多少 code），这里取倒数归一化为「1 单位 code 兑 CNY」。
+ * 失败 / 响应非法时返回 null，由调用方回退 currency-api 逐日拉取。
+ */
+async function fetchFrankfurterRateHistory(
+  dates: string[],
+  signal?: AbortSignal,
+): Promise<MarketRateDay[] | null> {
+  throwIfAborted(signal);
+  const startDate = dates[0];
+  const endDate = dates[dates.length - 1];
+  if (!startDate || !endDate) return null;
+  try {
+    const res = await fetch(frankfurterHistoryUrl(startDate, endDate), {
+      signal: withTimeout(signal),
+    });
+    if (!res.ok) return null;
+    const payload = (await res.json()) as {
+      base?: unknown;
+      rates?: Record<string, Record<string, unknown>>;
+    };
+    if (payload.base !== 'CNY' || !payload.rates || typeof payload.rates !== 'object') return null;
+    const days: MarketRateDay[] = [];
+    for (const date of Object.keys(payload.rates).sort()) {
+      if (!isDateString(date)) continue;
+      const dayRates = payload.rates[date];
+      if (!dayRates || typeof dayRates !== 'object') return null;
+      const day = { cny: 1 } as Record<CurrencyCode, number>;
+      for (const symbol of FRANKFURTER_SYMBOLS) {
+        const value = toFiniteNumber(dayRates[symbol]);
+        if (value === null || value <= 0) return null;
+        day[symbol.toLowerCase() as CurrencyCode] = 1 / value;
+      }
+      days.push({ date, rates: day });
+    }
+    return days.length > 0 ? days : null;
   } catch (error) {
     if (signal?.aborted) throw error;
     return null;
@@ -267,7 +393,7 @@ export async function fetchRealGoldSnapshot(
       price: +spotPrice.toFixed(2),
       change: 0,
       changePercent: 0,
-      // currency-api 只有现价没有 OHLC；置为 NaN，由 UI 显示「--」，避免把现价伪装成开/高/低
+      // currency-api 只有现价没有 OHLC；置为 NaN，由 UI 隐藏开/高/低整行
       high: Number.NaN,
       low: Number.NaN,
       open: Number.NaN,
@@ -275,7 +401,7 @@ export async function fetchRealGoldSnapshot(
     },
   ];
 
-  for (const [name, factor] of Object.entries(CNY_GOLD_PREMIUM)) {
+  for (const { name, factor, estimated } of CNY_GOLD_PREMIUM) {
     const price = cnyPerGram * factor;
     prices.push({
       id: `gold-real-${name}`,
@@ -288,6 +414,7 @@ export async function fetchRealGoldSnapshot(
       low: Number.NaN,
       open: Number.NaN,
       updateTime: date,
+      estimated,
     });
   }
 
@@ -297,23 +424,25 @@ export async function fetchRealGoldSnapshot(
 /**
  * 拉取黄金历史走势（USD/oz，最多回看 days 天）。
  * endDate 默认本地当天；调用方传快照日期可保证历史尾点与现价同口径。
- * currency-api 的历史端点按天回退；某天缺失（CDN 未归档）则跳过该天；成功日期按日缓存。
+ * currency-api 的历史端点按天回退（上游无时间序列端点）；某天缺失（404 / 无数据）则跳过并记入 missingDates；
+ * 成功日期按日缓存（含 localStorage 持久化），刷新与再次访问不再重复请求。
  */
 export async function fetchRealGoldHistory(
   days: number,
   signal?: AbortSignal,
   endDate?: string,
-): Promise<Array<{ date: string; price: number }>> {
+): Promise<GoldHistoryResult> {
   const dates = dateStringsEndingAt(isDateString(endDate) ? endDate : todayStr(), days);
 
   const results = await mapWithConcurrency(dates, HISTORY_CONCURRENCY, async (date) => {
     throwIfAborted(signal);
     const cacheKey = `gold:${date}`;
-    const cached = readHistoryCache<{ date: string; price: number } | null>(cacheKey);
+    const cached = readHistoryCache<GoldHistoryPoint | null>(cacheKey);
     if (cached.hit) return cached.value;
     try {
-      const res = await fetch(currencyApiUrl(date, 'xau'), { signal });
+      const res = await fetch(currencyApiUrl(date, 'xau'), { signal: withTimeout(signal) });
       if (res.status === 404) {
+        console.warn(`[MarketService] 黄金历史上游 404，跳过该日: ${date}`);
         if (date < todayStr()) writeHistoryCache(cacheKey, null);
         return null;
       }
@@ -334,29 +463,43 @@ export async function fetchRealGoldHistory(
     }
   });
 
-  const points = results.filter((p): p is { date: string; price: number } => p !== null);
+  const points = results.filter((p): p is GoldHistoryPoint => p !== null);
   if (points.length < 2) {
     throw new Error('currency-api 黄金历史数据不足');
   }
-  return points;
-}
-
-/** 单日全量汇率快照（与 MarketRatesSnapshot.rates 同语义：1 单位货币兑 CNY） */
-export interface MarketRateDay {
-  date: string;
-  rates: Record<CurrencyCode, number>;
+  const returned = new Set(points.map((p) => p.date));
+  const missingDates = dates.filter((d) => !returned.has(d));
+  if (missingDates.length > 0) {
+    console.warn(
+      `[MarketService] 黄金历史缺少 ${missingDates.length} 天行情: ${missingDates.join(', ')}`,
+    );
+  }
+  return { points, missingDates };
 }
 
 /**
  * 拉取近 days 天的逐日全量汇率（1 单位货币兑 CNY）。
- * 一次拉取即可复用于任意货币对，避免常用货币对列表错用选中货币对的历史。
+ * 优先 Frankfurter 一次请求返回时间序列；不可用时回退 currency-api 逐日拉取（并发池 + 按日缓存）。
  */
 export async function fetchRealRateHistoryMatrix(
   days: number,
   signal?: AbortSignal,
   endDate?: string,
-): Promise<MarketRateDay[]> {
+): Promise<RateHistoryMatrix> {
   const dates = dateStringsEndingAt(isDateString(endDate) ? endDate : todayStr(), days);
+
+  const frankfurterDays = await fetchFrankfurterRateHistory(dates, signal);
+  if (frankfurterDays) {
+    const returned = new Set(frankfurterDays.map((d) => d.date));
+    // ECB 仅工作日报价，缺失按工作日判断
+    const missingDates = dates.filter((d) => isWeekday(d) && !returned.has(d));
+    if (missingDates.length > 0) {
+      console.warn(
+        `[MarketService] 汇率历史缺少 ${missingDates.length} 个交易日报价: ${missingDates.join(', ')}`,
+      );
+    }
+    return { days: frankfurterDays, missingDates };
+  }
 
   const results = await mapWithConcurrency(dates, HISTORY_CONCURRENCY, async (date) => {
     const day = await fetchRealRateOnDate(date, signal);
@@ -367,7 +510,14 @@ export async function fetchRealRateHistoryMatrix(
   if (points.length < 2) {
     throw new Error('currency-api 汇率历史数据不足');
   }
-  return points;
+  const returned = new Set(points.map((p) => p.date));
+  const missingDates = dates.filter((d) => !returned.has(d));
+  if (missingDates.length > 0) {
+    console.warn(
+      `[MarketService] 汇率历史缺少 ${missingDates.length} 天行情: ${missingDates.join(', ')}`,
+    );
+  }
+  return { days: points, missingDates };
 }
 
 /**
@@ -379,17 +529,17 @@ export async function fetchRealRateHistory(
   days: number,
   signal?: AbortSignal,
   endDate?: string,
-): Promise<Array<{ date: string; rate: number }>> {
+): Promise<{ points: Array<{ date: string; rate: number }>; missingDates: string[] }> {
   const matrix = await fetchRealRateHistoryMatrix(days, signal, endDate);
   const baseKey = baseCurrency.toLowerCase() as CurrencyCode;
   const targetKey = targetCurrency.toLowerCase() as CurrencyCode;
-  const points = matrix
+  const points = matrix.days
     .filter(({ rates }) => rates[baseKey] > 0 && rates[targetKey] > 0)
     .map(({ date, rates }) => ({ date, rate: roundRate(rates[baseKey] / rates[targetKey]) }));
   if (points.length < 2) {
     throw new Error('currency-api 汇率历史数据不足');
   }
-  return points;
+  return { points, missingDates: matrix.missingDates };
 }
 
 /** 统一入口：汇率快照（真实失败降级 mock） */

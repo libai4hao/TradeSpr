@@ -5,6 +5,7 @@
  */
 import { generateMockWeather, type IWeather, type IWeatherForecast } from '@/data/weather';
 import { getWeatherConfig } from '@/config/weather';
+import { withTimeout } from '@/lib/fetch-timeout';
 
 export interface WeatherServiceResponse {
   weather: IWeather;
@@ -44,7 +45,7 @@ async function geocodeCity(
   url.searchParams.set('language', 'zh');
   url.searchParams.set('format', 'json');
 
-  const res = await fetch(url.toString(), { signal });
+  const res = await fetch(url.toString(), { signal: withTimeout(signal) });
   if (!res.ok) {
     throw new Error(`Open-Meteo 地理编码请求失败: ${res.status} ${res.statusText}`);
   }
@@ -259,7 +260,7 @@ async function fetchAirQuality(
     url.searchParams.set('current', 'us_aqi');
     url.searchParams.set('timezone', 'auto');
 
-    const res = await fetch(url.toString(), { signal });
+    const res = await fetch(url.toString(), { signal: withTimeout(signal) });
     if (!res.ok) {
       throw new Error(`Open-Meteo Air Quality 请求失败: ${res.status} ${res.statusText}`);
     }
@@ -309,7 +310,7 @@ export async function fetchRealWeather(
   url.searchParams.set('timezone', 'auto');
   url.searchParams.set('forecast_days', '5');
 
-  const res = await fetch(url.toString(), { signal });
+  const res = await fetch(url.toString(), { signal: withTimeout(signal) });
   if (!res.ok) {
     throw new Error(`Open-Meteo 请求失败: ${res.status} ${res.statusText}`);
   }

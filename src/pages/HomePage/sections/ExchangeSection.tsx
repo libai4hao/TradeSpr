@@ -41,6 +41,7 @@ export default function ExchangeSection() {
     customRate,
     historyData,
     popularRates,
+    missingDates,
   } = useExchangeRates(historyDays, refreshKey);
 
   const handleRefresh = async () => {
@@ -183,7 +184,7 @@ export default function ExchangeSection() {
                         <Minus className="size-3" />
                       )}
                       {isUp ? '+' : ''}
-                      {customRate.changePercent.toFixed(2)}%
+                      {customRate.changePercent.toFixed(2)}% · 近{historyDays}日
                     </span>
                   </div>
 
@@ -198,7 +199,7 @@ export default function ExchangeSection() {
                     </span>
                   </div>
                   <div className="mt-1 text-xs text-muted-foreground">
-                    涨跌额: {customRate.change > 0 ? '+' : ''}
+                    近{historyDays}日涨跌额: {customRate.change > 0 ? '+' : ''}
                     {customRate.change.toFixed(rateDecimals(customRate.rate))}
                   </div>
 
@@ -288,7 +289,7 @@ export default function ExchangeSection() {
                 {/* 常用货币对列表 */}
                 <div>
                   <div className="text-sm font-medium text-muted-foreground mb-2">
-                    常用货币对
+                    常用货币对<span className="ml-1 text-xs font-normal">（近{historyDays}日涨跌）</span>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                     {popularRates.map((rate, i) => {
@@ -344,8 +345,24 @@ export default function ExchangeSection() {
                   </div>
                 </div>
 
-                <div className="text-xs text-muted-foreground text-right">
-                  更新于 {customRate.updatedAt}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <div className="space-y-0.5">
+                    {snapshot?.source === 'mock' && (
+                      <div className="text-amber-700">
+                        当前展示模拟数据（真实数据源不可用或已配置为模拟源）
+                      </div>
+                    )}
+                    {missingDates.length > 0 && (
+                      <div>
+                        历史数据缺失 {missingDates.length} 天（
+                        {missingDates.slice(0, 3).join('、')}
+                        {missingDates.length > 3 ? ' 等' : ''}）
+                      </div>
+                    )}
+                  </div>
+                  <div className="ml-auto text-right">
+                    更新于 {customRate.updatedAt}
+                  </div>
                 </div>
               </motion.div>
             )}

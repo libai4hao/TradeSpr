@@ -59,12 +59,15 @@ describe('useGoldMarket', () => {
     cleanup();
   });
 
-  it('真实源：按 30 天现货历史首尾计算涨跌百分比并同比例换算各品类', async () => {
+  it('真实源：按 30 天现货历史首尾计算涨跌百分比并同比例换算各品类，透传缺失日期', async () => {
     vi.mocked(getGoldData).mockResolvedValue(realSnapshot());
-    vi.mocked(fetchRealGoldHistory).mockResolvedValue([
-      { date: '2026-11-16', price: 3000 },
-      { date: '2026-12-15', price: 3300 },
-    ]);
+    vi.mocked(fetchRealGoldHistory).mockResolvedValue({
+      points: [
+        { date: '2026-11-16', price: 3000 },
+        { date: '2026-12-15', price: 3300 },
+      ],
+      missingDates: ['2026-12-03'],
+    });
 
     const { result } = renderHook(() => useGoldMarket(0));
 
@@ -72,6 +75,7 @@ describe('useGoldMarket', () => {
 
     expect(result.current.loading).toBe(false);
     expect(result.current.spotHistory).toHaveLength(2);
+    expect(result.current.missingDates).toEqual(['2026-12-03']);
     expect(result.current.goldPrices[0].change).toBeCloseTo(300, 2);
     expect(result.current.goldPrices[1].changePercent).toBe(10);
     expect(result.current.goldPrices[1].change).toBeCloseTo(+((3300 - 0.1) * (300 / 3300)).toFixed(2), 2);
@@ -79,14 +83,17 @@ describe('useGoldMarket', () => {
     expect(vi.mocked(getGoldData)).toHaveBeenCalledWith(expect.anything(), 0);
   });
 
-  it('降级 mock：保留 mock 自带涨跌，清空此前真实历史且不再拉取历史', async () => {
+  it('降级 mock：保留 mock 自带涨跌，清空此前真实历史与缺失日期且不再拉取历史', async () => {
     vi.mocked(getGoldData)
       .mockResolvedValueOnce(realSnapshot())
       .mockResolvedValueOnce(mockSnapshot());
-    vi.mocked(fetchRealGoldHistory).mockResolvedValue([
-      { date: '2026-11-16', price: 3000 },
-      { date: '2026-12-15', price: 3300 },
-    ]);
+    vi.mocked(fetchRealGoldHistory).mockResolvedValue({
+      points: [
+        { date: '2026-11-16', price: 3000 },
+        { date: '2026-12-15', price: 3300 },
+      ],
+      missingDates: ['2026-12-03'],
+    });
 
     const { result, rerender } = renderHook(({ refreshKey }) => useGoldMarket(refreshKey), {
       initialProps: { refreshKey: 0 },
@@ -99,6 +106,7 @@ describe('useGoldMarket', () => {
     await waitFor(() => expect(result.current.snapshot?.source).toBe('mock'));
     expect(fetchRealGoldHistory).toHaveBeenCalledTimes(1);
     expect(result.current.spotHistory).toEqual([]);
+    expect(result.current.missingDates).toEqual([]);
     expect(result.current.goldPrices[0].changePercent).toBe(5);
     expect(result.current.goldPrices[0].change).toBeCloseTo(100, 2);
   });

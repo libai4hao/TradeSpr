@@ -125,7 +125,7 @@ export function SiteHeader({
                   : 'bg-muted-foreground/40'
               }`}
             />
-            {simStarted && isRunning ? '模拟运行中' : '实时数据'}
+            {simStarted && isRunning ? '模拟运行中' : '行情日更'}
           </span>
         </div>
       </div>
