@@ -42,7 +42,7 @@ http://localhost:18001/
 ## 数据与部署说明
 
 - 天气默认请求 Open-Meteo 实时数据（内置 6 城坐标优先，其余城市先经 Open-Meteo Geocoding 解析再请求天气）；接口不可用时降级为示例数据。设置 `VITE_WEATHER_SOURCE=mock` 可强制使用示例天气，`VITE_WEATHER_REFRESH_INTERVAL_MINUTES` 控制刷新间隔（默认 30 分钟）。
-- 汇率与黄金默认请求 fawazahmed0/currency-api（jsDelivr CDN）真实行情；接口不可用时降级为示例数据。设置 `VITE_MARKET_SOURCE=mock` 可强制使用示例数据，`VITE_MARKET_REFRESH_INTERVAL_MINUTES` 控制刷新间隔（默认 10 分钟）。
+- 汇率与黄金默认请求 fawazahmed0/currency-api（jsDelivr CDN）真实行情；接口不可用时降级为示例数据。设置 `VITE_MARKET_SOURCE=mock` 可强制使用示例数据，`VITE_MARKET_REFRESH_INTERVAL_MINUTES` 控制刷新间隔（默认 10 分钟）。历史行情按自然日缓存并按并发池拉取，切换 Tab 或重叠时间窗口不重复请求。
 - 外汇交易（FX 模拟）为本地模拟数据；全站不接入券商，也不构成投资建议。
 - Miaoda 子路径部署由 `MIAODA_APP_ID` 生成 `/app/<appId>` 基础路径；独立部署可设置 `CLIENT_BASE_PATH` 覆盖。
 - `build:lark` 和 `build:standalone` 均通过 Node 包装脚本运行，可在 Windows、Linux 和 macOS 使用。
@@ -53,7 +53,7 @@ http://localhost:18001/
 - 样式: Tailwind CSS v4
 - UI 组件: shadcn/ui `import { Button } from "@/components/ui/button";`
 - 图标: lucide-react `import { SearchIcon } from "lucide-react";`
-- 图表: echarts-for-react `import ReactECharts from "echarts-for-react";`
+- 图表: 轻量 SVG `MiniTrendChart`（纯前端绘制，无外部图表库依赖）
 - 动画: framer-motion `import { motion } from "framer-motion";`
 - 路由: react-router-dom `import { Link, useNavigate } from "react-router-dom";`
 

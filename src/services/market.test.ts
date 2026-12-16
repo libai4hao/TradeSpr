@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMarketConfig } from '@/config/market';
 import {
+  clearMarketCache,
   fetchRealGoldHistory,
   fetchRealGoldSnapshot,
   fetchRealRateHistory,
@@ -53,6 +54,7 @@ function localToday(): string {
 
 describe('market service', () => {
   beforeEach(() => {
+    clearMarketCache();
     vi.mocked(getMarketConfig).mockReturnValue({
       source: 'real',
       refreshIntervalMinutes: 10,
@@ -215,6 +217,33 @@ describe('market service', () => {
     const urls = vi.mocked(fetch).mock.calls.map(([u]) => String(u));
     expect(urls.some((u) => u.includes('@2026-12-14'))).toBe(true);
     expect(urls.some((u) => u.includes('@2026-12-15'))).toBe(true);
+  });
+
+  it('任何日期按日缓存：重叠窗口与重复拉取不重复请求', async () => {
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse(ratesPayload));
+
+    const first = await fetchRealRateHistoryMatrix(3, undefined, '2026-12-15');
+    expect(first).toHaveLength(3);
+    expect(fetch).toHaveBeenCalledTimes(3);
+
+    const overlap = await fetchRealRateHistoryMatrix(2, undefined, '2026-12-15');
+    expect(overlap).toHaveLength(2);
+    expect(fetch).toHaveBeenCalledTimes(3);
+
+    await fetchRealRateHistory('USD', 'CNY', 3, undefined, '2026-12-15');
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('黄金历史按日缓存：重复拉取不重复请求', async () => {
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse(xauPayload));
+
+    const first = await fetchRealGoldHistory(2, undefined, '2026-12-12');
+    expect(first).toHaveLength(2);
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    const second = await fetchRealGoldHistory(2, undefined, '2026-12-12');
+    expect(second).toEqual(first);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('mock source 直接返回模拟数据且不发起 fetch', async () => {

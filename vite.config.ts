@@ -60,13 +60,8 @@ export default defineConfig({
           groups: [
             {
               name: 'vendor-react',
-              test: /node_modules\/(react|react-dom|react-router-dom|@tanstack|react-error-boundary)/,
+              test: /node_modules\/(react|react-dom|react-router-dom|react-error-boundary)/,
               priority: 10,
-            },
-            {
-              name: 'vendor-charts',
-              test: /node_modules\/(echarts|echarts-for-react|recharts)/,
-              priority: 9,
             },
             {
               name: 'vendor-radix',
@@ -75,7 +70,7 @@ export default defineConfig({
             },
             {
               name: 'vendor-motion',
-              test: /node_modules\/(framer-motion|gsap|@gsap)/,
+              test: /node_modules\/framer-motion/,
               priority: 7,
             },
           ],

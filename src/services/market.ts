@@ -41,6 +41,50 @@ export interface MarketGoldSnapshot {
 /** 金衡盎司 → 克 */
 const TROY_OUNCE_GRAMS = 31.1034768;
 
+/** 历史逐日请求并发上限，避免一次 30 天窗口对 CDN 发起突发并发 */
+const HISTORY_CONCURRENCY = 6;
+
+/** 历史行情按日缓存：历史日期数据不可变，跨 Tab 重挂载与重叠窗口复用，避免重复请求 */
+const historyDayCache = new Map<string, unknown>();
+const HISTORY_CACHE_MAX = 512;
+
+export function clearMarketCache(): void {
+  historyDayCache.clear();
+}
+
+function readHistoryCache<T>(key: string): { hit: true; value: T } | { hit: false } {
+  if (!historyDayCache.has(key)) return { hit: false };
+  return { hit: true, value: historyDayCache.get(key) as T };
+}
+
+function writeHistoryCache(key: string, value: unknown): void {
+  if (!historyDayCache.has(key) && historyDayCache.size >= HISTORY_CACHE_MAX) {
+    const oldest = historyDayCache.keys().next().value;
+    if (oldest !== undefined) historyDayCache.delete(oldest);
+  }
+  historyDayCache.set(key, value);
+}
+
+/** 保持结果顺序的并发池 */
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.max(1, Math.min(limit, items.length));
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const index = nextIndex++;
+        results[index] = await worker(items[index]);
+      }
+    }),
+  );
+  return results;
+}
+
 /** 国内三品类相对国际现货的固定价差系数（人民币元/克，模拟国内升水与做市价差） */
 const CNY_GOLD_PREMIUM: Record<string, number> = {
   '人民币计价金价': 1.0,
@@ -152,8 +196,18 @@ export async function fetchRealRatesSnapshot(signal?: AbortSignal): Promise<Mark
 
 /** 拉取指定日期（YYYY-MM-DD）的真实汇率历史，输出与快照同语义的「1 单位货币兑多少 CNY」 */
 async function fetchRealRateOnDate(date: string, signal?: AbortSignal): Promise<Record<CurrencyCode, number> | null> {
+  throwIfAborted(signal);
+  const cacheKey = `rate:${date}`;
+  const cached = readHistoryCache<Record<CurrencyCode, number> | null>(cacheKey);
+  if (cached.hit) return cached.value;
+
   try {
     const res = await fetch(currencyApiUrl(date, 'cny'), { signal });
+    if (res.status === 404) {
+      // 已过去的日期缺失属于上游永久缺口，缓存 null 避免重复 404；当天仍可稍后重试
+      if (date < todayStr()) writeHistoryCache(cacheKey, null);
+      return null;
+    }
     throwIfFailed(res, 'currency-api history');
     const payload = (await res.json()) as { cny?: Record<string, unknown> };
     if (!payload.cny) return null;
@@ -167,7 +221,9 @@ async function fetchRealRateOnDate(date: string, signal?: AbortSignal): Promise<
       }
       day[code] = 1 / value;
     }
-    return valid ? day : null;
+    if (!valid) return null;
+    writeHistoryCache(cacheKey, day);
+    return day;
   } catch (error) {
     if (signal?.aborted) throw error;
     return null;
@@ -241,7 +297,7 @@ export async function fetchRealGoldSnapshot(
 /**
  * 拉取黄金历史走势（USD/oz，最多回看 days 天）。
  * endDate 默认本地当天；调用方传快照日期可保证历史尾点与现价同口径。
- * currency-api 的历史端点按天回退；某天缺失（CDN 未归档）则跳过该天。
+ * currency-api 的历史端点按天回退；某天缺失（CDN 未归档）则跳过该天；成功日期按日缓存。
  */
 export async function fetchRealGoldHistory(
   days: number,
@@ -250,25 +306,33 @@ export async function fetchRealGoldHistory(
 ): Promise<Array<{ date: string; price: number }>> {
   const dates = dateStringsEndingAt(isDateString(endDate) ? endDate : todayStr(), days);
 
-  const results = await Promise.all(
-    dates.map(async (date) => {
-      try {
-        const res = await fetch(currencyApiUrl(date, 'xau'), { signal });
-        if (!res.ok) return null;
-        const payload = (await res.json()) as { date?: unknown; xau?: Record<string, unknown> };
-        // 与快照同语义：xau.usd 直接是 1 盎司黄金的美元价（USD/oz）
-        const usdPerOz = toFiniteNumber(payload.xau?.usd);
-        if (usdPerOz === null || usdPerOz <= 0) return null;
-        return {
-          date: typeof payload.date === 'string' ? payload.date : date,
-          price: +usdPerOz.toFixed(2),
-        };
-      } catch (error) {
-        if (signal?.aborted) throw error;
+  const results = await mapWithConcurrency(dates, HISTORY_CONCURRENCY, async (date) => {
+    throwIfAborted(signal);
+    const cacheKey = `gold:${date}`;
+    const cached = readHistoryCache<{ date: string; price: number } | null>(cacheKey);
+    if (cached.hit) return cached.value;
+    try {
+      const res = await fetch(currencyApiUrl(date, 'xau'), { signal });
+      if (res.status === 404) {
+        if (date < todayStr()) writeHistoryCache(cacheKey, null);
         return null;
       }
-    }),
-  );
+      if (!res.ok) return null;
+      const payload = (await res.json()) as { date?: unknown; xau?: Record<string, unknown> };
+      // 与快照同语义：xau.usd 直接是 1 盎司黄金的美元价（USD/oz）
+      const usdPerOz = toFiniteNumber(payload.xau?.usd);
+      if (usdPerOz === null || usdPerOz <= 0) return null;
+      const point = {
+        date: typeof payload.date === 'string' ? payload.date : date,
+        price: +usdPerOz.toFixed(2),
+      };
+      writeHistoryCache(cacheKey, point);
+      return point;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      return null;
+    }
+  });
 
   const points = results.filter((p): p is { date: string; price: number } => p !== null);
   if (points.length < 2) {
@@ -294,12 +358,10 @@ export async function fetchRealRateHistoryMatrix(
 ): Promise<MarketRateDay[]> {
   const dates = dateStringsEndingAt(isDateString(endDate) ? endDate : todayStr(), days);
 
-  const results = await Promise.all(
-    dates.map(async (date) => {
-      const day = await fetchRealRateOnDate(date, signal);
-      return day ? { date, rates: day } : null;
-    }),
-  );
+  const results = await mapWithConcurrency(dates, HISTORY_CONCURRENCY, async (date) => {
+    const day = await fetchRealRateOnDate(date, signal);
+    return day ? { date, rates: day } : null;
+  });
 
   const points = results.filter((p): p is MarketRateDay => p !== null);
   if (points.length < 2) {
