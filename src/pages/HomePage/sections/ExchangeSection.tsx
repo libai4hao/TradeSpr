@@ -121,12 +121,23 @@ export default function ExchangeSection() {
                 className="space-y-5"
               >
                 {/* 自定义货币对选择器 */}
-                <div className="flex items-end gap-3">
-                  <div className="flex-1 space-y-1.5">
+                <div className="flex items-end gap-2 sm:gap-3">
+                  <div className="min-w-0 flex-1 space-y-1.5">
                     <label htmlFor="base-currency" className="text-xs text-muted-foreground">基础货币</label>
                     <Select value={baseCurrency} onValueChange={setBaseCurrency}>
-                      <SelectTrigger id="base-currency" className="h-11">
-                        <SelectValue />
+                      <SelectTrigger
+                        id="base-currency"
+                        className="h-11 w-full min-w-0 px-2.5 sm:px-3"
+                        aria-label={`基础货币：${baseCurrency} · ${CURRENCIES.find((c) => c.code === baseCurrency)?.name ?? ''}`}
+                      >
+                        <SelectValue>
+                          <span className="block min-w-0 truncate">
+                            {baseCurrency}
+                            <span className="hidden min-[360px]:inline">
+                              {' · '}{CURRENCIES.find((c) => c.code === baseCurrency)?.name ?? ''}
+                            </span>
+                          </span>
+                        </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {CURRENCIES.map((c) => (
@@ -141,7 +152,7 @@ export default function ExchangeSection() {
                     variant="outline"
                     size="icon"
                     onClick={handleSwap}
-                    className="mb-0.5 shrink-0"
+                    className="mb-0.5 size-9 shrink-0 sm:size-10"
                     aria-label="交换货币"
                   >
                     <ArrowRightLeft
@@ -149,11 +160,22 @@ export default function ExchangeSection() {
                       style={{ transform: `rotate(${swapTurns}deg)` }}
                     />
                   </Button>
-                  <div className="flex-1 space-y-1.5">
+                  <div className="min-w-0 flex-1 space-y-1.5">
                     <label htmlFor="target-currency" className="text-xs text-muted-foreground">目标货币</label>
                     <Select value={targetCurrency} onValueChange={setTargetCurrency}>
-                      <SelectTrigger id="target-currency" className="h-11">
-                        <SelectValue />
+                      <SelectTrigger
+                        id="target-currency"
+                        className="h-11 w-full min-w-0 px-2.5 sm:px-3"
+                        aria-label={`目标货币：${targetCurrency} · ${CURRENCIES.find((c) => c.code === targetCurrency)?.name ?? ''}`}
+                      >
+                        <SelectValue>
+                          <span className="block min-w-0 truncate">
+                            {targetCurrency}
+                            <span className="hidden min-[360px]:inline">
+                              {' · '}{CURRENCIES.find((c) => c.code === targetCurrency)?.name ?? ''}
+                            </span>
+                          </span>
+                        </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {CURRENCIES.map((c) => (
@@ -224,8 +246,8 @@ export default function ExchangeSection() {
 
                   {/* 走势小图 */}
                   <div className="mt-3 -mx-1">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs text-muted-foreground">
+                    <div className="mb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+                      <span className="min-w-0 text-xs leading-5 text-muted-foreground">
                         价格走势
                         {isRealSource && historyReady && (
                           <span className="ml-1 text-[10px] text-muted-foreground/80">
@@ -238,11 +260,11 @@ export default function ExchangeSection() {
                           </span>
                         )}
                       </span>
-                      <div className="flex gap-1">
+                      <div className="ml-auto flex shrink-0 gap-1">
                         <button
                           onClick={() => setHistoryDays(7)}
                           aria-pressed={historyDays === 7}
-                          className={`text-[10px] px-2 py-0.5 rounded transition-colors ${
+                          className={`shrink-0 whitespace-nowrap rounded px-2 py-1 text-[10px] transition-colors ${
                             historyDays === 7
                               ? 'bg-white text-foreground shadow-sm ring-1 ring-inset ring-white/70'
                               : 'text-muted-foreground hover:bg-muted/50'
@@ -253,7 +275,7 @@ export default function ExchangeSection() {
                         <button
                           onClick={() => setHistoryDays(30)}
                           aria-pressed={historyDays === 30}
-                          className={`text-[10px] px-2 py-0.5 rounded transition-colors ${
+                          className={`shrink-0 whitespace-nowrap rounded px-2 py-1 text-[10px] transition-colors ${
                             historyDays === 30
                               ? 'bg-white text-foreground shadow-sm ring-1 ring-inset ring-white/70'
                               : 'text-muted-foreground hover:bg-muted/50'

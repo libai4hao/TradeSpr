@@ -83,6 +83,31 @@ export function SiteHeader({
   isRunning,
 }: SiteHeaderProps) {
   const headerStatus = getHeaderStatus(activeTab, simStarted, isRunning);
+
+  // 窄屏模块导航可横向滚动：选中项变化（含首次挂载、窗口变窄）后自动滚动到可见区域
+  useEffect(() => {
+    const revealActiveTab = () => {
+      const nav = document.getElementById('module-nav');
+      const tab = document.getElementById(`tab-${activeTab}`);
+      if (!nav || !tab || nav.scrollWidth <= nav.clientWidth) return;
+      const navRect = nav.getBoundingClientRect();
+      const tabRect = tab.getBoundingClientRect();
+      const margin = 8;
+      let nextLeft: number | null = null;
+      if (tabRect.left < navRect.left + margin) {
+        nextLeft = nav.scrollLeft + tabRect.left - navRect.left - margin;
+      } else if (tabRect.right > navRect.right - margin) {
+        nextLeft = nav.scrollLeft + tabRect.right - navRect.right + margin;
+      }
+      if (nextLeft !== null) {
+        nav.scrollTo({ left: Math.max(0, nextLeft), behavior: 'smooth' });
+      }
+    };
+    revealActiveTab();
+    window.addEventListener('resize', revealActiveTab);
+    return () => window.removeEventListener('resize', revealActiveTab);
+  }, [activeTab]);
+
   return (
     <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/80 backdrop-blur-xl">
       <div className="max-w-5xl xl:max-w-7xl 2xl:max-w-[1440px] mx-auto px-3 sm:px-4 md:px-6 flex h-14 md:h-16 items-center gap-2 sm:gap-3 md:gap-5">
@@ -102,6 +127,7 @@ export function SiteHeader({
         </motion.div>
 
         <nav
+          id="module-nav"
           aria-label="模块切换"
           className="mx-auto flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-full border border-border/60 bg-card/60 p-1 shadow-[0_1px_2px_rgba(24,39,75,0.04)] backdrop-blur-sm scrollbar-hide"
         >
@@ -132,7 +158,7 @@ export function SiteHeader({
                       ?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
                     document.getElementById(`tab-${TABS[next].id}`)?.focus();
                   }}
-                  className={`relative flex items-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1 md:px-4 md:text-sm ${
+                  className={`relative flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-full px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1 md:px-4 md:text-sm ${
                     isActive
                       ? 'text-foreground font-semibold'
                       : 'text-muted-foreground hover:text-foreground'
