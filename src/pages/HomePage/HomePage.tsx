@@ -332,13 +332,10 @@ export default function HomePage() {
     if (!node) return;
     setTimeMachineId(nodeId);
     setSimStartTime(null);
-    // 当前时间线节点（现在/近期/中期/1年内/5 年、10 年前）= current 时间线
-    const currentTlIds = new Set(['now', '1h', '6h', '1d', '7d', '15d', '1m', '2m', '3m', '6m', '1y', 'y5y', 'y10y']);
-    // 历史深处节点 → 对应虚拟时间线
+    // 当前时间线节点（现在/近期/中期/1年内/5 年、10 年前，以及 2006/2010/2012 真实历史年份）= current 时间线
+    const currentTlIds = new Set(['now', '1h', '6h', '1d', '7d', '15d', '1m', '2m', '3m', '6m', '1y', 'y5y', 'y10y', 'y2006', 'y2010', 'y2012']);
+    // 有对应虚拟时间线的历史年份节点（2015 趋势猎手、2020 波动之王）
     const tlMap: Record<string, string> = {
-      y2006: 'fx-warrior',
-      y2010: 'trend-hunter',
-      y2012: 'trend-hunter',
       y2015: 'trend-hunter',
       y2020: 'volatility-king',
     };
@@ -350,13 +347,17 @@ export default function HomePage() {
 
     // 计算 simTime
     if (newTlId === 'current') {
-      // 当前时间线：时光机节点对应真实过去时间
+      // 当前时间线：时光机节点对应真实过去时间（年份节点落到该年 1 月 1 日，标签与落点一致）
       const now = new Date();
       setCurrentTimeMs(now.getTime());
-      const offsetMs = node.offsetHours !== undefined
-        ? node.offsetHours * 3600 * 1000
-        : (node.offsetDays ?? 0) * 86400000;
-      const target = new Date(now.getTime() + offsetMs);
+      const target = node.targetYear !== undefined
+        ? new Date(node.targetYear, 0, 1)
+        : new Date(
+            now.getTime() +
+              (node.offsetHours !== undefined
+                ? node.offsetHours * 3600 * 1000
+                : (node.offsetDays ?? 0) * 86400000),
+          );
       setSimTime(target);
     } else {
       // 虚拟时间线：年份节点落到该时间线内最接近目标年的时点，其余节点从终点前 7 天切入

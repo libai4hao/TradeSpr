@@ -41,7 +41,7 @@
 
 | 数据/操作 | 来源类型 | 实现要求 | 兜底 |
 |---|---|---|---|
-| 实时天气数据 | real-api | Open-Meteo（`src/services/weather*`），按城市经纬度请求当前天气 + 5 天预报（内置 6 个热门城市坐标，其余城市名回退 mock，UI 标注数据来源）；定位需用户手动点击后才请求 | ✅ 请求失败或城市无内置坐标时降级 `src/data/weather.ts` 的 mock |
+| 实时天气数据 | real-api | Open-Meteo（`src/services/weather*`），按城市经纬度请求当前天气 + 5 天预报（内置 6 个热门城市坐标优先命中并缓存；其余城市先走 Open-Meteo Geocoding 解析坐标再请求）；定位需用户手动点击后才请求 | ✅ 请求失败或查无该城市时降级 `src/data/weather.ts` 的 mock |
 | 实时汇率数据 | real-api | fawazahmed0/currency-api（jsDelivr CDN，`src/services/market.ts`），CNY 基准 8 币种快照统一归一化为「1 单位货币兑 CNY」，货币对与涨跌由快照 + 逐日全量历史换算 | ✅ 请求失败降级 `src/data/exchange.ts` 的 mock |
 | 黄金价格数据 | real-api | 同上（`xau` 币种）：XAU/USD、XAU/CNY 换算现货与人民币金价，T+D / 纸黄金按溢价派生 | ✅ 请求失败降级 `src/data/gold.ts` 的 mock |
 | FX 行情 | demo-mock | `src/data/forex-trading.ts` 基准价线性插值 + 时间线波动率 | 本身为 mock |
@@ -62,7 +62,7 @@
     - 无全局刷新按钮：各模块自带刷新入口，天气依赖 API 返回时间戳
 
 - **页面/区块**: 天气查询模块
-  - **页面目标**: 用户可查询城市天气信息（北京/上海/广州/深圳/杭州/成都接实时数据，其余城市暂显示模拟示例数据）
+  - **页面目标**: 用户可查询任意城市的实时天气信息（内置 6 城免地理编码，其余城市经 Open-Meteo Geocoding 解析坐标）
   - **功能点**:
     - 城市搜索：输入城市名称，回车或点击搜索按钮查询天气
     - 天气概览卡片：展示当前城市气温、天气状况（晴/雨/多云等图标化展示）

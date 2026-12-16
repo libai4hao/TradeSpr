@@ -149,6 +149,31 @@ describe('weather service', () => {
     expect(airQualityUrl.searchParams.get('current')).toBe('us_aqi');
   });
 
+  it('内置城市之外的名称先走 Open-Meteo 地理编码，再用坐标请求天气', async () => {
+    const fetchMock = vi.mocked(fetch);
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ results: [{ latitude: 32.06, longitude: 118.79 }] }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify(weatherPayload), { status: 200 }))
+      .mockResolvedValueOnce(new Response('unavailable', { status: 503, statusText: 'Unavailable' }));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const result = await getWeatherData('南京', 0);
+
+    expect(result.source).toBe('real');
+    expect(result.weather.city).toBe('南京');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    const geocodeUrl = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(geocodeUrl.hostname).toBe('geocoding-api.open-meteo.com');
+    expect(geocodeUrl.searchParams.get('name')).toBe('南京');
+
+    const weatherUrl = new URL(String(fetchMock.mock.calls[1][0]));
+    expect(weatherUrl.searchParams.get('latitude')).toBe('32.06');
+    expect(weatherUrl.searchParams.get('longitude')).toBe('118.79');
+  });
+
   it('已取消的请求直接抛出，不发起 fetch 也不降级 mock', async () => {
     const controller = new AbortController();
     controller.abort();

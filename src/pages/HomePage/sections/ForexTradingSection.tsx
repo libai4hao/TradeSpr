@@ -295,10 +295,22 @@ export default function ForexTradingSection({
   const miniChartData = useMemo(() => {
     return generatePriceSeriesTimeline(selectedPair, 30, simTime, timeline);
   }, [selectedPair, simTime, timeline]);
-  const miniUp =
-    (miniChartData.at(-1)?.value ?? 0) >= (miniChartData[0]?.value ?? 0);
+  const miniFirst = miniChartData[0]?.value ?? 0;
+  const miniLast = miniChartData.at(-1)?.value ?? 0;
+  const miniTrend: 'up' | 'down' | 'flat' =
+    miniLast > miniFirst ? 'up' : miniLast < miniFirst ? 'down' : 'flat';
+
+  // 停止音乐并清理 audio
+  const stopMusic = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    setMusicPlaying(false);
+  }, []);
 
   const resetSimulationState = useCallback((startTime: Date, resetTimeline: ITimeline) => {
+    stopMusic();
     const init: Record<string, number> = {};
     FOREX_PAIRS.forEach((pair) => {
       init[pair.symbol] = getPriceAtTime(pair, startTime, resetTimeline);
@@ -319,7 +331,7 @@ export default function ForexTradingSection({
     setCurrentReport(null);
     setReportDialogOpen(false);
     setActiveTab('positions');
-  }, [initialBalance]);
+  }, [initialBalance, stopMusic]);
 
   /* eslint-disable react-hooks/set-state-in-effect -- 时间线或初始资金变化时同步重置本地模拟状态。 */
   useEffect(() => {
@@ -817,15 +829,6 @@ export default function ForexTradingSection({
     }
   };
 
-  // 停止音乐并清理 audio
-  const stopMusic = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current = null;
-    }
-    setMusicPlaying(false);
-  }, []);
-
   // 切到后台标签页或卸载组件时立即停止音乐，避免离开页面后继续播放。
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -1264,9 +1267,9 @@ export default function ForexTradingSection({
                   </div>
                   <MiniTrendChart
                     data={miniChartData}
-                    color={miniUp ? '#e11d48' : '#059669'}
+                    color={miniTrend === 'up' ? '#e11d48' : miniTrend === 'down' ? '#059669' : '#94a3b8'}
                     height={48}
-                    trend={miniUp ? 'up' : 'down'}
+                    trend={miniTrend}
                   />
                 </div>
 

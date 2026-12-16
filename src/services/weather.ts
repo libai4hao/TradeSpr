@@ -23,9 +23,45 @@ const CITY_COORDS: Record<string, { lat: number; lon: number }> = {
   成都: { lat: 30.5728, lon: 104.0668 },
 };
 
-/** 根据城市名获取经纬度（真实 API 需要） */
+/** 根据城市名获取内置经纬度（真实 API 需要） */
 function getCityCoords(city: string): { lat: number; lon: number } | null {
   return CITY_COORDS[city] ?? null;
+}
+
+const GEOCODING_CACHE = new Map<string, { lat: number; lon: number }>();
+
+/** 内置城市之外的名称走 Open-Meteo 地理编码（免费无 Key），结果按城市名缓存 */
+async function geocodeCity(
+  city: string,
+  signal?: AbortSignal,
+): Promise<{ lat: number; lon: number } | null> {
+  const cached = GEOCODING_CACHE.get(city);
+  if (cached) return cached;
+
+  const url = new URL('https://geocoding-api.open-meteo.com/v1/search');
+  url.searchParams.set('name', city);
+  url.searchParams.set('count', '1');
+  url.searchParams.set('language', 'zh');
+  url.searchParams.set('format', 'json');
+
+  const res = await fetch(url.toString(), { signal });
+  if (!res.ok) {
+    throw new Error(`Open-Meteo 地理编码请求失败: ${res.status} ${res.statusText}`);
+  }
+  const payload = (await res.json()) as {
+    results?: Array<{ latitude?: unknown; longitude?: unknown }>;
+  };
+  const first = payload.results?.[0];
+  const lat = typeof first?.latitude === 'number' && Number.isFinite(first.latitude)
+    ? first.latitude
+    : null;
+  const lon = typeof first?.longitude === 'number' && Number.isFinite(first.longitude)
+    ? first.longitude
+    : null;
+  if (lat === null || lon === null) return null;
+  const coords = { lat, lon };
+  GEOCODING_CACHE.set(city, coords);
+  return coords;
 }
 
 /** WMO 天气代码 → 中文描述映射 */
@@ -241,9 +277,13 @@ export async function fetchRealWeather(
   signal?: AbortSignal,
 ): Promise<WeatherServiceResponse> {
   throwIfAborted(signal);
-  const coords = getCityCoords(city);
+  let coords = getCityCoords(city);
   if (!coords) {
-    throw new Error(`城市 ${city} 无内置坐标数据，无法获取真实天气`);
+    coords = await geocodeCity(city, signal);
+    throwIfAborted(signal);
+  }
+  if (!coords) {
+    throw new Error(`未找到城市 ${city} 的坐标，无法获取真实天气`);
   }
 
   const cfg = getWeatherConfig();
