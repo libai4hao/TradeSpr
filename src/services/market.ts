@@ -44,7 +44,7 @@ const TROY_OUNCE_GRAMS = 31.1034768;
 /** 历史逐日请求并发上限，避免一次 30 天窗口对 CDN 发起突发并发 */
 const HISTORY_CONCURRENCY = 6;
 
-/** 历史行情按日缓存：历史日期数据不可变，跨 Tab 重挂载与重叠窗口复用，避免重复请求 */
+/** 历史行情按日缓存：历史日期数据不可变，跨 Tab 重挂载与重叠窗口复用，避免重复请求；超出上限按 FIFO 淘汰 */
 const historyDayCache = new Map<string, unknown>();
 const HISTORY_CACHE_MAX = 512;
 

@@ -461,7 +461,7 @@ export default function HomePage() {
             )}
             {activeTab === 'exchange' && <ExchangeSection />}
             {activeTab === 'gold' && <GoldSection />}
-                        {activeTab === 'forex' && (
+            {activeTab === 'forex' && (
               <div
                 className="fx-cockpit relative isolate overflow-hidden rounded-2xl border border-white/10 p-3 md:p-4"
                 style={{ boxShadow: '0 30px 70px -32px rgba(2, 6, 23, 0.6)' }}

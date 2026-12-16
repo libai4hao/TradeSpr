@@ -75,14 +75,17 @@ src/
 ├── tailwind-theme.css   # 主题变量 + @theme inline 注册
 ├── components/          # 基础 UI 组件（禁止存放业务组件）
 │   ├── Layout.tsx       # 全局布局容器（含 <Outlet />）
-│   └── ui/              # shadcn/ui 内置组件（勿修改）
+│   └── ui/              # shadcn/ui 内置组件（仅保留业务引用的 9 个组件，勿修改）
 ├── config/              # 站点配置（site.ts 品牌名/版本/标题唯一口径；weather.ts / market.ts 数据源与刷新间隔）
 ├── data/                # 模拟数据（weather / exchange / gold / forex-trading）
 ├── services/            # 外部接口封装（Open-Meteo 天气 / currency-api 汇率与黄金）
 ├── pages/               # 页面模块（每个页面一个目录）
 │   ├── HomePage/        # 首页：天气 / 汇率 / 黄金 / FX 四模块
-│   │   ├── HomePage.tsx
-│   │   └── sections/
+│   │   ├── HomePage.tsx        # 页面状态与 Tab 内容装配
+│   │   ├── HomePageChrome.tsx  # 顶栏、页脚与实时时钟
+│   │   ├── home-tabs.ts        # 模块 Tab 定义与类型
+│   │   ├── home-time.ts        # 模拟时间格式化
+│   │   └── sections/           # 各模块与子组件（forex/ 为 FX 格式化、结算与展示组件）
 │   └── NotFoundPage/
 ├── hooks/               # 自定义 Hooks（useExchangeRates / useGoldMarket 等）
 └── lib/                 # 工具函数（cn() 等）

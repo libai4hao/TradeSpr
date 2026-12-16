@@ -104,29 +104,29 @@ export default function MiniTrendChart({
             vectorEffect="non-scaling-stroke"
           />
           {hoverPoint && hoverDatum && (
-            <>
-              <line
-                x1={hoverPoint.x}
-                y1={4}
-                x2={hoverPoint.x}
-                y2={height}
-                stroke={color}
-                strokeOpacity={0.3}
-                strokeWidth={1}
-                vectorEffect="non-scaling-stroke"
-              />
-              <circle
-                cx={hoverPoint.x}
-                cy={hoverPoint.y}
-                r={2.5}
-                fill={color}
-                stroke="var(--background)"
-                strokeWidth={1}
-                vectorEffect="non-scaling-stroke"
-              />
-            </>
+            <line
+              x1={hoverPoint.x}
+              y1={4}
+              x2={hoverPoint.x}
+              y2={height}
+              stroke={color}
+              strokeOpacity={0.3}
+              strokeWidth={1}
+              vectorEffect="non-scaling-stroke"
+            />
           )}
         </svg>
+      )}
+      {hoverPoint && hoverDatum && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute z-10 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-background"
+          style={{
+            left: `${hoverPoint.x}%`,
+            top: `${(hoverPoint.y / Math.max(height, 1)) * 100}%`,
+            backgroundColor: color,
+          }}
+        />
       )}
       {hoverPoint && hoverDatum && (
         <div
