@@ -7,6 +7,7 @@ import {
   createLoan,
   calculateFloatingPnL,
   calculatePositionNotionalUsd,
+  accruedLoanInterest,
   getPriceAtTimeAnchored,
   generatePriceSeriesTimeline,
   getRealRateForPair,
@@ -18,13 +19,15 @@ import {
   type ITimeline,
   type ISimulationReport,
   type IEquityEvent,
+  type EquityPoint,
   type ILoan,
   type ITimeNews,
 } from '@/data/forex-trading';
-import { useFxRealRates } from '@/hooks/useFxRealRates';
+import { useFxRealRates, type FxRealRateAnchor } from '@/hooks/useFxRealRates';
 import { formatDateTime, formatSignedUsd } from './format';
 import { settleAccountAtTime } from './settle';
 import { resolveSimulationStart } from './start-simulation';
+import { loadSimulationSnapshot } from '../../simulation-persistence';
 
 export interface ForexSimulationProps {
   simTime: Date;
@@ -36,6 +39,8 @@ export interface ForexSimulationProps {
   newsAnchorMs?: number;
   simStarted: boolean;
   initialBalance: number;
+  /** 当前节点是否允许真实汇率锚定（仅 now/1d/7d 等近期窗口；历史节点为 false） */
+  anchorEnabled?: boolean;
   onTimelineChange: (id: string) => void;
   onStartSimulation: (startTime: Date) => void;
   onPauseSimulation: () => void;
@@ -57,18 +62,27 @@ export function useForexSimulation({
   newsAnchorMs,
   simStarted,
   initialBalance,
+  anchorEnabled = true,
   onTimelineChange,
   onStartSimulation,
   onEndSimulation,
   onSkipToEnd,
 }: ForexSimulationProps) {
-  const [account, setAccount] = useState<IAccount>(getInitialAccount(initialBalance));
-  const [positions, setPositions] = useState<IPosition[]>([]);
-  const [history, setHistory] = useState<IClosedTrade[]>([]);
+  const restored = useMemo(() => loadSimulationSnapshot(), []);
+  const restoredSim = restored?.sim;
+  const restoredFx = restored?.fx;
+
+  const [account, setAccount] = useState<IAccount>(
+    () => restoredFx?.account ?? getInitialAccount(initialBalance),
+  );
+  const [positions, setPositions] = useState<IPosition[]>(() => restoredFx?.positions ?? []);
+  const [history, setHistory] = useState<IClosedTrade[]>(() => restoredFx?.history ?? []);
 
   // 贷款
-  const [loans, setLoans] = useState<ILoan[]>([]);
-  const [equityEvents, setEquityEvents] = useState<IEquityEvent[]>([]);
+  const [loans, setLoans] = useState<ILoan[]>(() => restoredFx?.loans ?? []);
+  const [equityEvents, setEquityEvents] = useState<IEquityEvent[]>(
+    () => restoredFx?.equityEvents ?? [],
+  );
   const [loanAmount, setLoanAmount] = useState('5000');
   const [loanRate] = useState(0.08); // 固定 8% 利率
   const [showLoanDialog, setShowLoanDialog] = useState(false);
@@ -88,14 +102,34 @@ export function useForexSimulation({
   );
 
   // FX 模拟「当前时间线」锚定真实汇率快照；历史时间线保持模拟基准
-  const realAnchor = useFxRealRates(timelineId === 'current');
+  const realAnchor = useFxRealRates(timelineId === 'current' && anchorEnabled);
   const realAnchorRef = useRef(realAnchor);
   useEffect(() => {
     realAnchorRef.current = realAnchor;
   }, [realAnchor]);
-  /** 统一取价入口：current 时间线用真实交叉汇率锚定，历史时间线用模拟基准（稳定引用，避免触发重置） */
+  // 开跑时冻结锚点：运行中不再跟随 realAnchor 变化，避免持仓报价在下一 tick 被重锚
+  const [frozenAnchor, setFrozenAnchor] = useState<FxRealRateAnchor | null>(
+    () => restoredFx?.frozenAnchor ?? null,
+  );
+  const frozenAnchorRef = useRef<FxRealRateAnchor | null>(null);
+  const simStartedRef = useRef(simStarted);
+  const anchorEnabledRef = useRef(anchorEnabled);
+  const equityCurveRef = useRef<EquityPoint[]>(restoredFx?.equityCurve ?? []);
+  const skipResetRef = useRef(Boolean(restoredFx));
+  useEffect(() => {
+    frozenAnchorRef.current = frozenAnchor;
+  }, [frozenAnchor]);
+  useEffect(() => {
+    simStartedRef.current = simStarted;
+  }, [simStarted]);
+  useEffect(() => {
+    anchorEnabledRef.current = anchorEnabled;
+  }, [anchorEnabled]);
+  /** 统一取价入口：未开跑用实时锚点，开跑后用冻结锚点；历史时间线用模拟基准 */
   const priceAt = useCallback((pair: IForexPair, time: Date, tl: ITimeline) => {
-    const anchor = tl.id === 'current' ? realAnchorRef.current : null;
+    const anchor = tl.id === 'current' && anchorEnabledRef.current
+      ? (simStartedRef.current ? frozenAnchorRef.current : realAnchorRef.current)
+      : null;
     const realRate = anchor ? getRealRateForPair(pair, anchor.rates) : null;
     return getPriceAtTimeAnchored(pair, time, tl, realRate);
   }, []);
@@ -103,8 +137,10 @@ export function useForexSimulation({
   const [prices, setPrices] = useState<Record<string, number>>(() => {
     const init: Record<string, number> = {};
     const tl = TIMELINES.find((t) => t.id === timelineId) ?? TIMELINES[0];
+    const restoredAnchor = restoredSim?.simStarted ? restoredFx?.frozenAnchor : null;
     FOREX_PAIRS.forEach((p) => {
-      init[p.symbol] = getPriceAtTimeAnchored(p, simTime, tl, null);
+      const realRate = restoredAnchor ? getRealRateForPair(p, restoredAnchor.rates) : null;
+      init[p.symbol] = getPriceAtTimeAnchored(p, simTime, tl, realRate);
     });
     return init;
   });
@@ -115,7 +151,7 @@ export function useForexSimulation({
   // 真实汇率锚点到达后，同步刷新未开始模拟时的当前报价与走势
   /* eslint-disable react-hooks/set-state-in-effect -- 外部真实锚点到达后同步当前时间线报价。 */
   useEffect(() => {
-    if (!realAnchor || timelineId !== 'current' || simStarted) return;
+    if (!anchorEnabled || !realAnchor || timelineId !== 'current' || simStarted) return;
     const init: Record<string, number> = {};
     FOREX_PAIRS.forEach((p) => {
       init[p.symbol] = getPriceAtTimeAnchored(
@@ -128,14 +164,15 @@ export function useForexSimulation({
     lastTickRef.current = simTime.getTime();
     setPrices(init);
   }, [realAnchor, timelineId, simStarted]); // eslint-disable-line react-hooks/exhaustive-deps
-  /* eslint-enable react-hooks/set-state-in-effect */
 
   // 结算报告
-  const [reports, setReports] = useState<ISimulationReport[]>([]);
+  const [reports, setReports] = useState<ISimulationReport[]>(() => restoredFx?.reports ?? []);
   const [reportDialogOpen, setReportDialogOpen] = useState(false);
   const [currentReport, setCurrentReport] = useState<ISimulationReport | null>(null);
   const [timelineEnded, setTimelineEnded] = useState(false);
-  const simStartRef = useRef<Date>(new Date());
+  const simStartRef = useRef<Date>(
+    restoredSim?.simStartTimeMs ? new Date(restoredSim.simStartTimeMs) : new Date(),
+  );
   const realStartRef = useRef<Date>(new Date());
 
   // 爆仓检测
@@ -186,11 +223,14 @@ export function useForexSimulation({
 
   // 迷你走势图
   const miniChartData = useMemo(() => {
-    const anchorRate = timeline.id === 'current' && realAnchor
-      ? getRealRateForPair(selectedPair, realAnchor.rates)
+    const chartAnchor = timeline.id === 'current' && anchorEnabled
+      ? (simStarted ? frozenAnchor : realAnchor)
+      : null;
+    const anchorRate = chartAnchor
+      ? getRealRateForPair(selectedPair, chartAnchor.rates)
       : null;
     return generatePriceSeriesTimeline(selectedPair, 30, simTime, timeline, anchorRate);
-  }, [selectedPair, simTime, timeline, realAnchor]);
+  }, [selectedPair, simTime, timeline, realAnchor, frozenAnchor, simStarted, anchorEnabled]);
   const miniFirst = miniChartData[0]?.value ?? 0;
   const miniLast = miniChartData.at(-1)?.value ?? 0;
   const miniTrend: 'up' | 'down' | 'flat' =
@@ -222,6 +262,7 @@ export function useForexSimulation({
     setAccount(getInitialAccount(initialBalance));
     setPositions([]);
     setHistory([]);
+    equityCurveRef.current = [{ t: startTime.getTime(), equity: initialBalance }];
     settlementStartedRef.current = false;
     setTimelineEnded(false);
     setCurrentReport(null);
@@ -229,18 +270,24 @@ export function useForexSimulation({
     setActiveTab('positions');
   }, [initialBalance, stopMusic, priceAt]);
 
-  /* eslint-disable react-hooks/set-state-in-effect -- 时间线或初始资金变化时同步重置本地模拟状态。 */
   useEffect(() => {
+    // 刷新恢复时保留 sessionStorage 快照，不要用初始 simTime 再重置一次
+    if (skipResetRef.current) {
+      skipResetRef.current = false;
+      return;
+    }
     resetSimulationState(simTime, timeline);
   }, [timeline, resetSimulationState]); // eslint-disable-line react-hooks/exhaustive-deps
-  /* eslint-enable react-hooks/set-state-in-effect */
 
-  // 贷款总览
+  // 贷款总览：应还总额按模拟时间累计利息（最低 1 天），与结算口径一致
   const loanSummary = useMemo(() => {
     const totalPrincipal = loans.reduce((s, l) => s + l.principal, 0);
-    const totalRepay = loans.reduce((s, l) => s + l.totalRepay, 0);
+    const totalRepay = loans.reduce(
+      (s, l) => s + l.principal + accruedLoanInterest(l, simTime.getTime()),
+      0,
+    );
     return { totalPrincipal, totalRepay, count: loans.length };
-  }, [loans]);
+  }, [loans, simTime]);
 
   // 新闻触发：根据当前模拟时间检测新的新闻（dayOffset 相对于本次模拟起点）
   useEffect(() => {
@@ -398,7 +445,6 @@ export function useForexSimulation({
 
     return () => window.clearTimeout(t);
   }, [timelineId]); // eslint-disable-line react-hooks/exhaustive-deps
-  /* eslint-enable react-hooks/set-state-in-effect */
 
   // 申请虚拟银行贷款
   const handleApplyLoan = () => {
@@ -634,7 +680,19 @@ export function useForexSimulation({
   const endSimulation = (reason: 'manual' | 'margin_call' | 'timeline_end') => {
     if (settlementStartedRef.current) return;
     settlementStartedRef.current = true;
-    const settlement = settleAccountAtTime(account, positions, history, simTime, timeline);
+    const settlement = settleAccountAtTime(
+      account,
+      positions,
+      history,
+      simTime,
+      timeline,
+      priceAt,
+      loans,
+    );
+    equityCurveRef.current.push({ t: simTime.getTime(), equity: settlement.account.equity });
+    if (equityCurveRef.current.length > 2000) {
+      equityCurveRef.current = equityCurveRef.current.slice(-2000);
+    }
     const report = generateReport(
       settlement.account,
       settlement.history,
@@ -643,8 +701,9 @@ export function useForexSimulation({
       simStartRef.current,
       simTime,
       timeline,
-      reason === 'timeline_end' ? 'manual' : reason,
+      reason,
       equityEvents,
+      equityCurveRef.current,
     );
 
     setAccount(settlement.account);
@@ -661,6 +720,7 @@ export function useForexSimulation({
       showToast('success', `${timeline.name} 已结束，回到现实吧！`);
     }
     onEndSimulation();
+    simStartedRef.current = false;
     stopMusic();
   };
 
@@ -683,6 +743,17 @@ export function useForexSimulation({
     });
 
     const newEquity = account.balance + totalFloating - account.debt;
+    const lastPoint = equityCurveRef.current.at(-1);
+    const changed =
+      !lastPoint ||
+      Math.abs(newEquity - lastPoint.equity) / Math.max(1, Math.abs(lastPoint.equity)) >= 0.002 ||
+      simTime.getTime() - lastPoint.t >= 3600000;
+    if (changed) {
+      equityCurveRef.current.push({ t: simTime.getTime(), equity: newEquity });
+      if (equityCurveRef.current.length > 2000) {
+        equityCurveRef.current = equityCurveRef.current.slice(-2000);
+      }
+    }
 
     // 爆仓检测：净值 ≤ 初始资金的 10% 且有持仓，统一在结算时按终价平仓。
     if (newEquity <= account.initialBalance * 0.1 && !settlementStartedRef.current) {
@@ -710,15 +781,23 @@ export function useForexSimulation({
     const plan = resolveSimulationStart({
       simTime,
       timelineId,
+      timelineStartMs,
       timelineEndMs,
       settled: settlementStartedRef.current,
       now: new Date(),
     });
     if (plan.restart) {
+      const anchor = anchorEnabled ? realAnchorRef.current : null;
+      frozenAnchorRef.current = anchor;
+      setFrozenAnchor(anchor);
       onTimelineChange(timelineId);
       resetSimulationState(plan.startTime, timeline);
     }
     if (!simStarted) {
+      const anchor = anchorEnabled ? realAnchorRef.current : null;
+      frozenAnchorRef.current = anchor;
+      setFrozenAnchor(anchor);
+      simStartedRef.current = true;
       simStartRef.current = new Date(plan.startTime);
       realStartRef.current = new Date();
     }
@@ -755,7 +834,11 @@ export function useForexSimulation({
   const handleNewSimulation = () => {
     const startTime = timelineId === 'current'
       ? new Date(Date.now() - 7 * 86400000)
-      : new Date(timelineEndMs - 7 * 86400000);
+      : new Date(timelineStartMs);
+    const anchor = anchorEnabled ? realAnchorRef.current : null;
+    frozenAnchorRef.current = anchor;
+    setFrozenAnchor(anchor);
+    simStartedRef.current = false;
     onTimelineChange(timelineId);
     resetSimulationState(startTime, timeline);
     showToast('success', '新一轮模拟已重置，可以重新开始');
@@ -769,6 +852,9 @@ export function useForexSimulation({
     positions,
     history,
     loans,
+    equityEvents,
+    frozenAnchor,
+    getEquityCurve: () => equityCurveRef.current,
     loanSummary,
     loanAmount,
     loanRate,
@@ -790,7 +876,9 @@ export function useForexSimulation({
     miniChartData,
     miniTrend,
     profitPct,
-    realAnchor,
+    // 标签/走势使用当前生效锚点：未开跑用实时锚点，开跑后用冻结锚点
+    realAnchor: simStarted ? frozenAnchor : realAnchor,
+    anchorEnabled,
     toast,
     moodToast,
     // 交互状态

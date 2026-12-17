@@ -133,7 +133,7 @@ export default function ForexDialogs({ ctrl }: { ctrl: ForexSimulationController
               虚拟银行贷款
             </DialogTitle>
             <DialogDescription>
-              申请虚拟银行贷款，增加可用交易资金。贷款有利息，到期需归还本金 + 利息。
+              申请虚拟银行贷款，增加可用交易资金。按模拟时间计息，结算自动扣除本金 + 利息。
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
@@ -177,10 +177,13 @@ export default function ForexDialogs({ ctrl }: { ctrl: ForexSimulationController
                 <span className="font-medium tabular-nums">{(loanRate * 100).toFixed(0)}%</span>
               </div>
               <div className="flex justify-between border-t border-amber-400/25 pt-2">
-                <span className="text-muted-foreground">应还总额</span>
+                <span className="text-muted-foreground">满 1 年应还</span>
                 <span className="font-semibold text-rose-300 tabular-nums">
                   ${(parseFloat(loanAmount || '0') * (1 + loanRate)).toLocaleString(undefined, { maximumFractionDigits: 2 })}
                 </span>
+              </div>
+              <div className="text-[11px] leading-relaxed text-muted-foreground">
+                实际按模拟时间计息，结算自动扣除；不足 1 天按 1 天计。
               </div>
             </div>
           </div>
@@ -207,7 +210,7 @@ export default function ForexDialogs({ ctrl }: { ctrl: ForexSimulationController
               <DialogDescription>
                 {currentReport.reason === 'margin_call'
                   ? '账户已爆仓，模拟被迫结束'
-                  : timelineEnded
+                  : timelineEnded || currentReport.reason === 'timeline_end'
                     ? '虚拟时间线已经结束，回到现实 🎬'
                     : '本轮模拟已结束'}
               </DialogDescription>

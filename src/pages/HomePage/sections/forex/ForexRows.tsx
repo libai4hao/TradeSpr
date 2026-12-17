@@ -6,6 +6,8 @@ import {
   BarChart3,
   CheckCircle,
   Clock,
+  Download,
+  Share2,
   Target,
   TrendingDown as TrendingDownIcon,
   TrendingUp,
@@ -18,6 +20,7 @@ import { Separator } from '@/components/ui/separator';
 import AnimatedNumber from '@/components/AnimatedNumber';
 import type { IClosedTrade, IPosition, ISimulationReport } from '@/data/forex-trading';
 import { formatSignedPct, formatSignedUsd, pnlTone } from './format';
+import { downloadShareCard } from './share-card';
 
 export function AccountStat({
   label,
@@ -209,6 +212,15 @@ export function ReportCard({
             variant="ghost"
             size="sm"
             className="h-7 text-xs"
+            onClick={() => downloadShareCard(report)}
+          >
+            <Share2 className="size-3.5" />
+            分享
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 text-xs"
             onClick={onView}
           >
             详情
@@ -245,7 +257,11 @@ export function ReportDetail({ report }: { report: ISimulationReport }) {
         }`}
       >
         <div className="text-sm text-muted-foreground mb-1">
-          {report.reason === 'margin_call' ? '爆仓结束' : '模拟结束'}
+          {report.reason === 'margin_call'
+            ? '爆仓结束'
+            : report.reason === 'timeline_end'
+              ? '时间线结束'
+              : '模拟结束'}
         </div>
         <div
           className={`text-4xl font-bold tabular-nums ${pnlTone(report.totalPnL)}`}
@@ -323,6 +339,15 @@ export function ReportDetail({ report }: { report: ISimulationReport }) {
           </div>
         </div>
       </div>
+
+      <Button
+        variant="outline"
+        className="w-full"
+        onClick={() => downloadShareCard(report)}
+      >
+        <Download className="size-4" />
+        保存分享卡
+      </Button>
     </div>
   );
 }

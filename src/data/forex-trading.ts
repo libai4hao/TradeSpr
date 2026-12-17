@@ -53,11 +53,17 @@ export interface IEquityEvent {
   amount: number;
 }
 
+/** 权益曲线采样点：t 为模拟时间 epoch ms，equity 为净值 */
+export interface EquityPoint {
+  t: number;
+  equity: number;
+}
+
 export interface ILoan {
   id: string;
   principal: number; // 贷款本金
   rate: number; // 年化利率（小数，如 0.08 表示 8%）
-  totalRepay: number; // 应还总额 = 本金 × (1 + 利率)
+  totalRepay: number; // 创建时的 flat 应还（fallback）；实际结算按 accruedLoanInterest 计息
   borrowedTime: string; // 贷款时间（模拟时间）
 }
 
@@ -88,7 +94,7 @@ export interface ISimulationReport {
   losingTrades: number;
   winRate: number;
   maxDrawdown: number; // 最大回撤百分比
-  reason: 'manual' | 'margin_call'; // 结束原因
+  reason: 'manual' | 'margin_call' | 'timeline_end'; // 结束原因
 }
 
 export interface ITimeline {
@@ -265,6 +271,24 @@ export const TIMELINES: ITimeline[] = [
       { id: 'y12-1', timelineId: 'year-2012', dayOffset: 0, headline: '欧债危机蔓延至西班牙，欧元兑美元跌至 1.26 附近', summary: '西班牙国债收益率飙升，市场担忧欧元区解体风险，欧元承压下行。', impact: 'bearish', source: '华尔街日报' },
       { id: 'y12-2', timelineId: 'year-2012', dayOffset: 207, headline: '德拉吉：不惜一切代价维护欧元', summary: '欧央行行长德拉吉公开表态将采取一切必要措施捍卫欧元，市场情绪逆转，欧元大幅反弹。', impact: 'bullish', source: '欧央行' },
       { id: 'y12-3', timelineId: 'year-2012', dayOffset: 256, headline: '美联储推出无限量 QE3', summary: '美联储宣布每月购买 400 亿美元 MBS 且不设上限，美元走弱，风险资产普涨。', impact: 'bearish', source: '美联储官网' },
+    ],
+  },
+  {
+    id: 'year-2015',
+    name: '2015 美元破百',
+    description: '2015 美元指数突破 100，瑞郎黑天鹅与人民币汇改冲击全球市场',
+    startYear: 2015,
+    volatility: 2.2,
+    trendBias: 0.2,
+    regime: 'volatile',
+    durationDays: 365,
+    musicId: 'electronic',
+    musicMoodText: '进入 2015 时间线 · 一段紧张的电子背景音乐响起',
+    news: [
+      { id: 'y15-1', timelineId: 'year-2015', dayOffset: 0, headline: '欧央行启动万亿欧元 QE，欧元跌向 1.05', summary: '欧央行宣布每月购债 600 亿欧元，欧元区国债收益率下行，欧元承压。', impact: 'bearish', source: '欧央行' },
+      { id: 'y15-2', timelineId: 'year-2015', dayOffset: 15, headline: '瑞士央行放弃欧元兑瑞郎 1.20 下限，瑞郎暴涨 30%', summary: '瑞士央行突然取消汇率下限，瑞郎瞬间升值，多家外汇经纪商爆仓。', impact: 'neutral', source: '瑞士央行' },
+      { id: 'y15-3', timelineId: 'year-2015', dayOffset: 210, headline: '人民币中间价汇改，全球市场剧烈震荡', summary: '人民币中间价一次性贬值近 2%，全球风险资产承压，美元短暂走强。', impact: 'bearish', source: '中国人民银行' },
+      { id: 'y15-4', timelineId: 'year-2015', dayOffset: 350, headline: '美联储近十年首次加息，美元指数突破 100', summary: '美联储将联邦基金利率上调 25bp，美元指数站上 100，非美货币普遍承压。', impact: 'bullish', source: '美联储官网' },
     ],
   },
 ];
@@ -586,6 +610,17 @@ export function createLoan(principal: number, rate: number, simTime: Date): ILoa
 }
 
 /**
+ * 按模拟时间累计贷款利息：最低 1 天，按 365 天年化。
+ * borrowedTime 是 ISO 字符串（createLoan 写入），解析失败时回退到 createLoan 的 flat 利息。
+ */
+export function accruedLoanInterest(loan: ILoan, nowMs: number): number {
+  const borrowedMs = Date.parse(loan.borrowedTime);
+  if (!Number.isFinite(borrowedMs)) return Math.max(0, loan.totalRepay - loan.principal);
+  const days = Math.max(1, (nowMs - borrowedMs) / 86400000);
+  return (loan.principal * loan.rate * days) / 365;
+}
+
+/**
  * 计算浮动盈亏（统一以美元计）
  */
 export function calculateFloatingPnL(
@@ -630,6 +665,24 @@ function getCloseTimestamp(trade: IClosedTrade): number {
 }
 
 /**
+ * 从权益曲线计算最大回撤（峰值回撤，百分比）。
+ * 曲线应包含浮亏路径；仅当曲线不足 2 点时返回 0。
+ */
+export function maxDrawdownFromCurve(curve: readonly EquityPoint[]): number {
+  if (curve.length < 2) return 0;
+  let peak = curve[0].equity;
+  let max = 0;
+  for (const point of curve) {
+    if (point.equity > peak) peak = point.equity;
+    if (peak > 0) {
+      const dd = ((peak - point.equity) / peak) * 100;
+      if (dd > max) max = dd;
+    }
+  }
+  return max;
+}
+
+/**
  * 生成结算报告
  */
 export function generateReport(
@@ -640,8 +693,9 @@ export function generateReport(
   simStart: Date,
   simEnd: Date,
   timeline: ITimeline,
-  reason: 'manual' | 'margin_call',
+  reason: 'manual' | 'margin_call' | 'timeline_end',
   equityEvents: readonly IEquityEvent[] = [],
+  equityCurve: readonly EquityPoint[] = [],
 ): ISimulationReport {
   const totalTrades = closedTrades.length;
   const winningTrades = closedTrades.filter((t) => t.pnl > 0).length;
@@ -666,23 +720,27 @@ export function generateReport(
     );
   }
 
-  let peak = account.initialBalance;
   let maxDrawdown = 0;
-  let runningEquity = account.initialBalance;
-  const equityChanges = [...equityChangesByTime.entries()].sort(
-    ([first], [second]) => first - second,
-  );
-  for (const [, amount] of equityChanges) {
-    runningEquity += amount;
-    if (runningEquity > peak) peak = runningEquity;
-    const dd = ((peak - runningEquity) / peak) * 100;
-    if (dd > maxDrawdown) maxDrawdown = dd;
+  if (equityCurve.length >= 2) {
+    maxDrawdown = maxDrawdownFromCurve(equityCurve);
+  } else {
+    let peak = account.initialBalance;
+    let runningEquity = account.initialBalance;
+    const equityChanges = [...equityChangesByTime.entries()].sort(
+      ([first], [second]) => first - second,
+    );
+    for (const [, amount] of equityChanges) {
+      runningEquity += amount;
+      if (runningEquity > peak) peak = runningEquity;
+      const dd = ((peak - runningEquity) / peak) * 100;
+      if (dd > maxDrawdown) maxDrawdown = dd;
+    }
+    // 当前浮动盈亏也算入
+    const currentEquity = account.equity;
+    if (currentEquity > peak) peak = currentEquity;
+    const ddCurrent = ((peak - currentEquity) / peak) * 100;
+    if (ddCurrent > maxDrawdown) maxDrawdown = ddCurrent;
   }
-  // 当前浮动盈亏也算入
-  const currentEquity = account.equity;
-  if (currentEquity > peak) peak = currentEquity;
-  const ddCurrent = ((peak - currentEquity) / peak) * 100;
-  if (ddCurrent > maxDrawdown) maxDrawdown = ddCurrent;
 
   function formatDate(d: Date): string {
     const pad = (n: number) => n.toString().padStart(2, '0');

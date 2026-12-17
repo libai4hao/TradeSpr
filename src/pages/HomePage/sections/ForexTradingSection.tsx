@@ -3,19 +3,24 @@ import { CheckCircle, AlertTriangle, Sparkles } from 'lucide-react';
 import TradeCard from './forex/TradeCard';
 import NewsPanel from './forex/NewsPanel';
 import ForexDialogs from './forex/ForexDialogs';
-import { useForexSimulation, type ForexSimulationProps } from './forex/useForexSimulation';
+import type { ForexSimulationController } from './forex/useForexSimulation';
 
-export interface ForexTradingSectionProps extends ForexSimulationProps {
+export interface ForexTradingSectionProps {
+  ctrl: ForexSimulationController;
+  simStarted: boolean;
+  isRunning: boolean;
   isTimeTraveling: boolean;
+  initialBalance: number;
+  onInitialBalanceChange: (val: number) => void;
+  onPauseSimulation: () => void;
 }
 
 /**
  * FX 模拟 Tab：仅负责组合（Toast / 氛围提示 / 交易卡 / 快讯 / 风险提示 / 弹窗）。
- * 状态机在 forex/useForexSimulation，主交易卡在 forex/TradeCard，快讯与弹窗各自独立。
+ * 状态机由 ForexSimulationHost 持有，本组件只消费 ctrl；切 Tab 不会卸载状态。
  */
 export default function ForexTradingSection(props: ForexTradingSectionProps) {
-  const { isTimeTraveling, ...simulationProps } = props;
-  const ctrl = useForexSimulation(simulationProps);
+  const { ctrl } = props;
   const { toast, moodToast, musicEnabled } = ctrl;
 
   return (
@@ -78,7 +83,7 @@ export default function ForexTradingSection(props: ForexTradingSectionProps) {
         ctrl={ctrl}
         simStarted={props.simStarted}
         isRunning={props.isRunning}
-        isTimeTraveling={isTimeTraveling}
+        isTimeTraveling={props.isTimeTraveling}
         initialBalance={props.initialBalance}
         onInitialBalanceChange={props.onInitialBalanceChange}
         onPauseSimulation={props.onPauseSimulation}

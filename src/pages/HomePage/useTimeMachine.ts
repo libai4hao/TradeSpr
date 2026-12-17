@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TIMELINES } from '@/data/forex-trading';
+import { loadSimulationSnapshot } from './simulation-persistence';
 import {
   SPEED_OPTIONS,
   computeNodeSimTime,
@@ -15,17 +16,30 @@ import {
  * - 独立历史时间线：起点 = 时间线 startYear-01-01，终点 = 起点 + durationDays
  */
 export function useTimeMachine() {
-  const [simTime, setSimTime] = useState(() => new Date(Date.now() - 7 * 86400000));
-  const [currentTimeMs, setCurrentTimeMs] = useState(() => Date.now());
-  const [speed, setSpeed] = useState(1);
+  const restored = useMemo(() => loadSimulationSnapshot(), []);
+  const restoredSim = restored?.sim;
+  const restoredTimelineId = restoredSim && findTimelineById(restoredSim.timelineId)
+    ? restoredSim.timelineId
+    : 'current';
+
+  const [simTime, setSimTime] = useState(() =>
+    restoredSim ? new Date(restoredSim.simTimeMs) : new Date(Date.now() - 7 * 86400000),
+  );
+  const [currentTimeMs, setCurrentTimeMs] = useState(() =>
+    restoredSim?.currentTimeMs ?? Date.now(),
+  );
+  const [speed, setSpeed] = useState(restoredSim?.speed ?? 1);
   const [isRunning, setIsRunning] = useState(false);
-  const [simStarted, setSimStarted] = useState(false);
-  const [initialBalance, setInitialBalance] = useState(10000);
-  const [timeMachineId, setTimeMachineId] = useState('7d');
-  const [timelineId, setTimelineId] = useState('current');
-  const [simStartTime, setSimStartTime] = useState<Date | null>(null);
+  const [simStarted, setSimStarted] = useState(Boolean(restoredSim?.simStarted));
+  const [initialBalance, setInitialBalance] = useState(restoredSim?.initialBalance ?? 10000);
+  const [timeMachineId, setTimeMachineId] = useState(restoredSim?.timeMachineId ?? '7d');
+  const [timelineId, setTimelineId] = useState(restoredTimelineId);
+  const [simStartTime, setSimStartTime] = useState<Date | null>(() =>
+    restoredSim?.simStartTimeMs ? new Date(restoredSim.simStartTimeMs) : null,
+  );
   const [activeNewsId, setActiveNewsId] = useState<string | null>(null);
   const [isWarping, setIsWarping] = useState(false);
+  const [restoredFromStorage, setRestoredFromStorage] = useState(Boolean(restoredSim?.simStarted));
 
   const currentTimeline = useMemo(
     () => findTimelineById(timelineId) ?? TIMELINES[0],
@@ -120,25 +134,25 @@ export function useTimeMachine() {
 
   const handleTimelineChange = useCallback((newTimelineId: string) => {
     if (simStarted) return;
+    setRestoredFromStorage(false);
     const timeline = findTimelineById(newTimelineId);
     if (!timeline) return;
 
     const startMs = new Date(timeline.startYear, 0, 1).getTime();
     const nowMs = Date.now();
-    const endMs = newTimelineId === 'current'
-      ? nowMs
-      : startMs + timeline.durationDays * 86400000;
     if (newTimelineId === 'current') setCurrentTimeMs(nowMs);
     setTimelineId(newTimelineId);
     setTimeMachineId(newTimelineId === 'current' ? '7d' : '');
     setSimStartTime(null);
     setActiveNewsId(null);
-    setSimTime(new Date(endMs - 7 * 86400000));
+    // current 回到「现在往前 7 天」；独立时间线从起点开始（第 0 天），不再落在终点前 7 天
+    setSimTime(new Date(newTimelineId === 'current' ? nowMs - 7 * 86400000 : startMs));
     setIsRunning(false);
   }, [simStarted]);
 
   const handleReturnToNow = useCallback(() => {
     if (simStarted) return;
+    setRestoredFromStorage(false);
     setTimeMachineId('now');
     setSimStartTime(null);
     setActiveNewsId(null);
@@ -149,6 +163,7 @@ export function useTimeMachine() {
   }, [simStarted]);
 
   const startSimulation = useCallback((startTime: Date) => {
+    setRestoredFromStorage(false);
     // 仅首次开始模拟时固定起点与终点；暂停后继续不能改写，否则进度窗口和「起点」会被重置
     if (!simStarted) {
       if (timelineId === 'current') setCurrentTimeMs(Date.now());
@@ -161,6 +176,7 @@ export function useTimeMachine() {
   const pauseSimulation = useCallback(() => setIsRunning(false), []);
 
   const endSimulation = useCallback(() => {
+    setRestoredFromStorage(false);
     setIsRunning(false);
     setSimStarted(false);
     setSimStartTime(null);
@@ -171,6 +187,7 @@ export function useTimeMachine() {
   }, []);
 
   const handleSkipToEnd = useCallback(() => {
+    setRestoredFromStorage(false);
     const tl = findTimelineById(timelineId);
     if (!tl) return;
     let endDate: Date;
@@ -200,6 +217,7 @@ export function useTimeMachine() {
     speed,
     isRunning,
     simStarted,
+    restoredFromStorage,
     initialBalance,
     timeMachineId,
     timelineId,

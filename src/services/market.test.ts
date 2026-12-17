@@ -127,6 +127,23 @@ describe('market service', () => {
     expect(snapshot.rates.usd).toBeCloseTo(1 / 0.1497, 10);
   });
 
+  it('按日端点 200 但 payload 无效时继续回看前一天，不直接降级 mock', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse({ date: localDateDaysAgo(0), cny: {} }))
+      .mockResolvedValueOnce(jsonResponse({ ...ratesPayload, date: localDateDaysAgo(1) }));
+
+    const snapshot = await fetchRealRatesSnapshot();
+
+    const calls = vi.mocked(fetch).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(String(calls[0][0])).toContain(`@${localDateDaysAgo(0)}`);
+    expect(String(calls[1][0])).toContain(`@${localDateDaysAgo(1)}`);
+    expect(calls.some(([input]) => String(input).includes('@latest'))).toBe(false);
+    expect(snapshot.source).toBe('real');
+    expect(snapshot.date).toBe(localDateDaysAgo(1));
+    expect(snapshot.rates.usd).toBeCloseTo(1 / 0.1497, 10);
+  });
+
   it('按日端点返回 5xx（非 404）时不再连续回看 4 个日期，直接回退 @latest', async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(jsonResponse({ error: 'server error' }, 500))
@@ -216,12 +233,12 @@ describe('market service', () => {
     expect(eurUsd).toBeGreaterThan(1);
   });
 
-  it('缺少有效货币字段时抛错（由调用方降级 mock）', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
+  it('按日端点与 latest 都缺少有效货币字段时抛错（由调用方降级 mock）', async () => {
+    vi.mocked(fetch).mockImplementation(async () =>
       jsonResponse({ date: '2026-12-13', cny: { usd: 0.1497, eur: null } }),
     );
 
-    await expect(fetchRealRatesSnapshot()).rejects.toThrow(/缺少有效汇率/);
+    await expect(fetchRealRatesSnapshot()).rejects.toThrow(/最新快照字段无效|缺少有效汇率/);
   });
 
   it('黄金快照：XAU 现价换算 USD/oz 与 CNY/g，国内 T+D / 纸黄金标记为估算', async () => {

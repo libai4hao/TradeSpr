@@ -76,15 +76,53 @@ describe('settleAccountAtTime', () => {
       closeTime: '2026/01/15 10:30',
     });
     expect(result.account).toMatchObject({
-      balance: 10005,
+      balance: 9505,
       equity: 9505,
       realizedPnL: 5,
       floatingPnL: 0,
-      debt: 500,
+      debt: 0,
     });
   });
 
-  it('无持仓时仅清空浮动盈亏并保持余额不变', () => {
+  it('结算使用注入的统一取价函数（真实汇率锚定）', () => {
+    const account = getInitialAccount(10000);
+    const position = makePosition('p', { openPrice: 1.0, amount: 1000 });
+    const result = settleAccountAtTime(account, [position], [], simTime, timeline, () => 1.2);
+    expect(result.history[0].closePrice).toBe(1.2);
+    expect(result.history[0].pnl).toBe(200);
+  });
+
+  it('结算自动归还本金 + 按模拟时间累计的利息', () => {
+    const borrowed = new Date(simTime.getTime() - 365 * 86400000);
+    const loan = {
+      id: 'loan-1',
+      principal: 1000,
+      rate: 0.08,
+      totalRepay: 1080,
+      borrowedTime: borrowed.toISOString(),
+    };
+    const account = {
+      ...getInitialAccount(10000),
+      balance: 11000,
+      equity: 10000,
+      debt: 1000,
+    };
+    const result = settleAccountAtTime(account, [], [], simTime, timeline, undefined, [loan]);
+    expect(result.interestPaid).toBeCloseTo(80, 2);
+    expect(result.account.balance).toBeCloseTo(9920, 2);
+    expect(result.account.debt).toBe(0);
+    expect(result.account.equity).toBeCloseTo(9920, 2);
+  });
+
+  it('余额不足时 balance 归零、debt 记录 shortfall，不重复计债', () => {
+    const account = { ...getInitialAccount(10000), balance: 0, equity: -100, debt: 100 };
+    const result = settleAccountAtTime(account, [], [], simTime, timeline);
+    expect(result.account.balance).toBe(0);
+    expect(result.account.debt).toBe(100);
+    expect(result.account.equity).toBe(-100);
+  });
+
+  it('无持仓时清空浮动盈亏并归还剩余贷款本金', () => {
     const account = {
       ...getInitialAccount(5000),
       balance: 5200,
@@ -96,10 +134,11 @@ describe('settleAccountAtTime', () => {
     const result = settleAccountAtTime(account, [], [], simTime, timeline);
     expect(result.history).toEqual([]);
     expect(result.account).toMatchObject({
-      balance: 5200,
+      balance: 5175,
       equity: 5175,
       realizedPnL: 200,
       floatingPnL: 0,
+      debt: 0,
     });
   });
 });

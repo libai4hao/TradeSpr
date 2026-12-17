@@ -10,6 +10,7 @@ import {
   getPriceAtTime,
   getPriceAtTimeAnchored,
   getRealRateForPair,
+  maxDrawdownFromCurve,
   type IClosedTrade,
   type IForexPair,
 } from './forex-trading';
@@ -276,6 +277,37 @@ describe('真实汇率锚点', () => {
     expect(getPriceAtTimeAnchored(eurUsd, t, historical, 1.0767)).toBe(
       getPriceAtTime(eurUsd, t, historical),
     );
+  });
+
+  it('maxDrawdownFromCurve 按权益曲线峰值回撤计算', () => {
+    expect(
+      maxDrawdownFromCurve([
+        { t: 0, equity: 10000 },
+        { t: 1, equity: 5000 },
+        { t: 2, equity: 10000 },
+      ]),
+    ).toBeCloseTo(50, 6);
+  });
+
+  it('generateReport 使用权益曲线计算最大回撤', () => {
+    const account = getInitialAccount(10000);
+    const report = generateReport(
+      account,
+      [],
+      new Date(),
+      new Date(),
+      new Date(),
+      new Date(),
+      TIMELINES[0],
+      'manual',
+      [],
+      [
+        { t: 0, equity: 10000 },
+        { t: 1, equity: 5000 },
+        { t: 2, equity: 10000 },
+      ],
+    );
+    expect(report.maxDrawdown).toBeCloseTo(50, 6);
   });
 
   it('generatePriceSeriesTimeline 透传真实汇率锚点', () => {

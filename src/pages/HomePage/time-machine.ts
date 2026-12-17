@@ -30,7 +30,7 @@ export const TIME_MACHINE_NODES: TimeMachineNode[] = [
   { id: 'y5y', label: '5 年前', offsetDays: -5 * 365, group: '历史深处' },
   { id: 'y10y', label: '10 年前', offsetDays: -10 * 365, group: '历史深处' },
   { id: 'y2020', label: '2020 年', targetYear: 2020, timelineId: 'volatility-king', group: '历史深处' },
-  { id: 'y2015', label: '2015 年', targetYear: 2015, timelineId: 'trend-hunter', group: '历史深处' },
+  { id: 'y2015', label: '2015 年', targetYear: 2015, timelineId: 'year-2015', group: '历史深处' },
   { id: 'y2012', label: '2012 年', targetYear: 2012, timelineId: 'year-2012', group: '历史深处' },
   { id: 'y2010', label: '2010 年', targetYear: 2010, timelineId: 'year-2010', group: '历史深处' },
   { id: 'y2006', label: '2006 年', targetYear: 2006, timelineId: 'year-2006', group: '历史深处' },
@@ -62,7 +62,7 @@ export function findTimelineById(id: string): ITimeline | undefined {
 /**
  * 计算节点对应的模拟时间：
  * - current 时间线：按 offsetHours / offsetDays 从 now 回推（年份节点不会落到 current）
- * - 独立时间线：从时间线起点起算；年份节点钳制在 [起点, 终点-1天]，其余节点取终点前 7 天
+ * - 独立时间线：从时间线起点起算；年份节点钳制在 [起点, 终点-1天]，其余节点取时间线起点
  */
 export function computeNodeSimTime(node: TimeMachineNode, timeline: ITimeline, now: Date): Date {
   if (resolveNodeTimelineId(node) === 'current') {
@@ -83,5 +83,5 @@ export function computeNodeSimTime(node: TimeMachineNode, timeline: ITimeline, n
     );
     return new Date(clampedMs);
   }
-  return new Date(endDate.getTime() - 7 * 86400000);
+  return new Date(startDate.getTime());
 }

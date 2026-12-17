@@ -221,6 +221,29 @@ function dateStringsEndingAt(endDate: string, days: number): string[] {
 /** 快照按日端点向前回看的天数（currency-api 通常在 T-1 ~ T-2 才归档当日数据） */
 const SNAPSHOT_DATE_LOOKBACK_DAYS = 3;
 
+type SnapshotValidator = (payload: unknown) => boolean;
+
+/** 汇率快照有效性：cny 下 8 个币种都必须是有限正数 */
+function isValidRatesPayload(payload: unknown): boolean {
+  if (!payload || typeof payload !== 'object') return false;
+  const rates = (payload as { cny?: Record<string, unknown> }).cny;
+  if (!rates || typeof rates !== 'object') return false;
+  return CURRENCY_CODES.every((code) => {
+    const value = toFiniteNumber(rates[code]);
+    return value !== null && value > 0;
+  });
+}
+
+/** 黄金快照有效性：xau.usd / xau.cny 必须是有限正数 */
+function isValidGoldPayload(payload: unknown): boolean {
+  if (!payload || typeof payload !== 'object') return false;
+  const xau = (payload as { xau?: Record<string, unknown> }).xau;
+  if (!xau || typeof xau !== 'object') return false;
+  const usd = toFiniteNumber(xau.usd);
+  const cny = toFiniteNumber(xau.cny);
+  return usd !== null && usd > 0 && cny !== null && cny > 0;
+}
+
 function dateStringDaysAgo(daysAgo: number): string {
   const now = new Date();
   return formatLocalDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo));
@@ -235,13 +258,19 @@ async function fetchCurrencySnapshotPayload(
   currency: string,
   label: string,
   signal?: AbortSignal,
+  isValid?: SnapshotValidator,
 ): Promise<unknown> {
   throwIfAborted(signal);
   for (let daysAgo = 0; daysAgo <= SNAPSHOT_DATE_LOOKBACK_DAYS; daysAgo++) {
     const date = dateStringDaysAgo(daysAgo);
     try {
       const res = await fetch(currencyApiUrl(date, currency), { signal: withTimeout(signal) });
-      if (res.ok) return await res.json();
+      if (res.ok) {
+        const payload = await res.json();
+        // 200 但 payload 无效（空/缺字段）时继续回看前一天，而不是直接降级 mock
+        if (!isValid || isValid(payload)) return payload;
+        continue;
+      }
       // 仅「当天尚未归档」的 404 继续向前找；5xx 等其它异常连续回看无意义，直接回退 @latest
       if (res.status !== 404) break;
       // 非 2xx（如当天尚未归档的 404）继续向前找一天
@@ -255,7 +284,11 @@ async function fetchCurrencySnapshotPayload(
   }
   const latestRes = await fetch(currencyApiUrl('latest', currency), { signal: withTimeout(signal) });
   throwIfFailed(latestRes, label);
-  return latestRes.json();
+  const latestPayload = await latestRes.json();
+  if (isValid && !isValid(latestPayload)) {
+    throw new Error(`${label} 最新快照字段无效`);
+  }
+  return latestPayload;
 }
 
 /**
@@ -264,7 +297,7 @@ async function fetchCurrencySnapshotPayload(
  * 这里统一取倒数折算为「1 单位 code 兑多少 CNY」，任意货币对 = rates[base] / rates[target]。
  */
 export async function fetchRealRatesSnapshot(signal?: AbortSignal): Promise<MarketRatesSnapshot> {
-  const payload = (await fetchCurrencySnapshotPayload('cny', 'currency-api', signal)) as {
+  const payload = (await fetchCurrencySnapshotPayload('cny', 'currency-api', signal, isValidRatesPayload)) as {
     date?: unknown;
     cny?: Record<string, unknown>;
   };
@@ -382,7 +415,7 @@ async function fetchFrankfurterRateHistory(
 export async function fetchRealGoldSnapshot(
   signal?: AbortSignal,
 ): Promise<MarketGoldSnapshot> {
-  const payload = (await fetchCurrencySnapshotPayload('xau', 'currency-api gold', signal)) as {
+  const payload = (await fetchCurrencySnapshotPayload('xau', 'currency-api gold', signal, isValidGoldPayload)) as {
     date?: unknown;
     xau?: Record<string, unknown>;
   };

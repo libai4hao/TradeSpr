@@ -40,6 +40,11 @@ export default function TimeMachinePanel({ tm }: { tm: TimeMachineController }) 
   } = tm;
 
   const windowDays = Math.max((timelineEndMs - progressStartMs) / 86400000, 1);
+  const windowLabel = windowDays >= 365
+    ? `${(windowDays / 365).toFixed(1)} 年`
+    : `${Math.max(1, Math.round(windowDays))} 天`;
+  // 长窗口按天数比例铺锚点会全部挤在 0% 附近，超过 400 天折叠为文字提示
+  const showNewsAnchors = windowDays <= 400;
 
   return (
     <section
@@ -167,7 +172,7 @@ export default function TimeMachinePanel({ tm }: { tm: TimeMachineController }) 
         {/* 时间线标尺 + 新闻锚点 */}
         <div className="rounded-lg border border-white/10 bg-black/25 px-3 py-2.5">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="text-white/40">时间线进度</span>
+            <span className="text-white/40">时间线进度 · 窗口 {windowLabel}</span>
             <span className="font-mono font-medium tabular-nums text-white/75">
               {timelineProgress.toFixed(1)}%
             </span>
@@ -182,7 +187,7 @@ export default function TimeMachinePanel({ tm }: { tm: TimeMachineController }) 
               className="absolute top-[9px] size-2.5 -translate-x-1/2 rounded-full border-2 border-white bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,0.9)] transition-[left] duration-300"
               style={{ left: `${timelineProgress}%` }}
             />
-            {timelineNews.map((n) => {
+            {showNewsAnchors && timelineNews.map((n) => {
               const pos = Math.min(100, Math.max(0, (n.dayOffset / windowDays) * 100));
               const active = tm.activeNewsId === n.id;
               return (
@@ -212,6 +217,11 @@ export default function TimeMachinePanel({ tm }: { tm: TimeMachineController }) 
                 </button>
               );
             })}
+            {!showNewsAnchors && (
+              <span className="absolute inset-x-0 top-[5px] text-center text-[10px] text-white/30">
+                长窗口 · 新闻锚点已折叠，见快讯面板
+              </span>
+            )}
           </div>
           <div className="flex items-center justify-between font-mono text-[10px] tabular-nums text-white/30">
             <span>{formatSimDate(new Date(progressStartMs))}</span>

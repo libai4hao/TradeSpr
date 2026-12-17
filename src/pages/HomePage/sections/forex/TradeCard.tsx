@@ -51,6 +51,7 @@ const TIMELINE_ICONS: Record<string, typeof Globe> = {
   'year-2006': HistoryIcon,
   'year-2010': Landmark,
   'year-2012': Landmark,
+  'year-2015': Landmark,
 };
 
 interface TradeCardProps {
@@ -91,6 +92,7 @@ export default function TradeCard({
     miniTrend,
     profitPct,
     realAnchor,
+    anchorEnabled,
     account,
     positions,
     history,
@@ -150,7 +152,7 @@ export default function TradeCard({
               {isTimeTraveling && !simStarted && (
                 <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-purple-300 bg-purple-500/10 border border-purple-500/20 rounded-md px-2 py-0.5 w-fit">
                   <Clock className="size-3" />
-                  <span>默认起点为该时间线倒数第 7 天</span>
+                  <span>默认从时间线起点开始（第 0 天）</span>
                 </div>
               )}
             </div>
@@ -470,11 +472,13 @@ export default function TradeCard({
                   </div>
                 </div>
                 <div className="text-[10px] leading-relaxed text-muted-foreground">
-                  {timeline.id === 'current'
-                    ? realAnchor
-                      ? `当前时间线 · 锚定真实汇率快照 ${realAnchor.date}（来源 currency-api，交叉汇率实时换算）`
-                      : '当前时间线 · 真实汇率锚点加载中/不可用，暂用模拟基准'
-                    : `历史模拟基准 · ${timeline.name}（与真实行情无关）`}
+                  {timeline.id !== 'current'
+                    ? `历史模拟基准 · ${timeline.name}（与真实行情无关）`
+                    : anchorEnabled
+                      ? realAnchor
+                        ? `当前时间线 · 锚定真实汇率快照 ${realAnchor.date}（来源 currency-api，交叉汇率实时换算）`
+                        : '当前时间线 · 真实汇率锚点加载中/不可用，暂用模拟基准'
+                      : '历史模拟基准 · 与真实行情无关'}
                 </div>
                 <MiniTrendChart
                   data={miniChartData}

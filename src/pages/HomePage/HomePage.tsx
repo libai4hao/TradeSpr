@@ -4,13 +4,12 @@ import WeatherSection from './sections/WeatherSection';
 import WeatherAlertSection from './sections/WeatherAlertSection';
 import ExchangeSection from './sections/ExchangeSection';
 import { SiteFooter, SiteHeader } from './HomePageChrome';
-import TimeMachinePanel from './TimeMachinePanel';
 import { useTimeMachine } from './useTimeMachine';
+import ForexSimulationHost from './ForexSimulationHost';
 import type { TabId } from './home-tabs';
 import type { WeatherServiceResponse } from '@/services/weather';
 
 const GoldSection = lazy(() => import('./sections/GoldSection'));
-const ForexTradingSection = lazy(() => import('./sections/ForexTradingSection'));
 
 const CITY_COORDS: Record<string, { lat: number; lon: number }> = {
   北京: { lat: 39.9042, lon: 116.4074 },
@@ -51,17 +50,7 @@ export default function HomePage() {
 
   // FX 时间加速 & 时光机（状态机独立成 hook，控制舱独立成组件）
   const tm = useTimeMachine();
-  const {
-    simTime,
-    isRunning,
-    simStarted,
-    timelineId,
-    timelineStartMs,
-    timelineEndMs,
-    progressStartMs,
-    isTimeTraveling,
-    initialBalance,
-  } = tm;
+  const { isRunning, simStarted } = tm;
 
   // 告警只使用天气区块实际上报的数据，且城市必须匹配。
   const currentWeather = weatherData?.weather.city === activeCity ? weatherData.weather : null;
@@ -244,38 +233,15 @@ export default function HomePage() {
             )}
             {activeTab === 'exchange' && <ExchangeSection />}
             {activeTab === 'gold' && <GoldSection />}
-            {activeTab === 'forex' && (
-              <div
-                className="fx-cockpit relative isolate overflow-hidden rounded-2xl border border-white/10 p-3 md:p-4"
-                style={{ boxShadow: '0 30px 70px -32px rgba(2, 6, 23, 0.6)' }}
-              >
-                <div className="relative z-10 space-y-4">
-                  <TimeMachinePanel tm={tm} />
-
-                  <ForexTradingSection
-                    simTime={simTime}
-                    isRunning={isRunning}
-                    isTimeTraveling={isTimeTraveling}
-                    timelineId={timelineId}
-                    timelineStartMs={timelineStartMs}
-                    timelineEndMs={timelineEndMs}
-                    // 新闻「第 N 天」以本次模拟起点为基准：current 用进度窗口起点，独立时间线用时间线起点
-                    newsAnchorMs={timelineId === 'current' ? progressStartMs : timelineStartMs}
-                    simStarted={simStarted}
-                    initialBalance={initialBalance}
-                    onTimelineChange={tm.handleTimelineChange}
-                    onStartSimulation={handleStartSimulation}
-                    onPauseSimulation={tm.onPauseSimulation}
-                    onEndSimulation={tm.onEndSimulation}
-                    onInitialBalanceChange={tm.onInitialBalanceChange}
-                    onSkipToEnd={tm.handleSkipToEnd}
-                  />
-                </div>
-              </div>
-            )}
           </motion.div>
         </Suspense>
         </AnimatePresence>
+
+        <ForexSimulationHost
+          tm={tm}
+          active={activeTab === 'forex'}
+          onStartSimulation={handleStartSimulation}
+        />
 
         <SiteFooter />
       </main>

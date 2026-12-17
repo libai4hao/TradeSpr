@@ -64,7 +64,7 @@ describe('time-machine 节点与时间线', () => {
     expect(computeNodeSimTime(findTimeMachineNode('now')!, current, now)).toEqual(now);
   });
 
-  it('独立时间线的非年份节点取终点前 7 天', () => {
+  it('独立时间线的非年份节点取时间线起点，从第 0 天开始', () => {
     const timeline = findTimelineById('fx-warrior')!;
     const simTime = computeNodeSimTime(
       { id: 'custom', label: 'x', group: 'g', timelineId: 'fx-warrior' },
@@ -72,7 +72,7 @@ describe('time-machine 节点与时间线', () => {
       new Date(),
     );
     const start = new Date(timeline.startYear, 0, 1).getTime();
-    expect(simTime.getTime()).toBe(start + (timeline.durationDays - 7) * 86400000);
+    expect(simTime.getTime()).toBe(start);
   });
 
   it('current 时间线的新闻锚点落在默认 7 天进度窗口内', () => {

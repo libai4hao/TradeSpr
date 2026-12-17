@@ -51,6 +51,16 @@ describe('useTimeMachine', () => {
     expect(result.current.isWarping).toBe(false);
   });
 
+  it('跳到 2015 年：独立 timeline 从 2015-01-01 开始，进度 0%', () => {
+    const { result } = renderHook(() => useTimeMachine());
+
+    act(() => result.current.handleTimeTravel('y2015'));
+
+    expect(result.current.timelineId).toBe('year-2015');
+    expect(result.current.simTime.getTime()).toBe(new Date(2015, 0, 1).getTime());
+    expect(result.current.timelineProgress).toBe(0);
+  });
+
   it('开始模拟后固定窗口并推进进度；暂停不改写窗口；结束后回到待启动', () => {
     const { result } = renderHook(() => useTimeMachine());
     const start = new Date(result.current.simTime);
@@ -100,15 +110,14 @@ describe('useTimeMachine', () => {
     expect(result.current.timeMachineId).toBe('7d');
   });
 
-  it('未开始时切换时间线：独立时间线落在终点前 7 天，回「现在」回到当前时间线终点', () => {
+  it('未开始时切换时间线：独立时间线落在起点，回「现在」回到当前时间线终点', () => {
     const { result } = renderHook(() => useTimeMachine());
 
     act(() => result.current.handleTimelineChange('year-2010'));
     const start2010 = new Date(2010, 0, 1).getTime();
-    const end2010 = start2010 + 365 * DAY;
     expect(result.current.timelineId).toBe('year-2010');
     expect(result.current.timeMachineId).toBe('');
-    expect(result.current.simTime.getTime()).toBe(end2010 - 7 * DAY);
+    expect(result.current.simTime.getTime()).toBe(start2010);
 
     act(() => result.current.handleReturnToNow());
     expect(result.current.timelineId).toBe('current');

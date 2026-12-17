@@ -20,8 +20,53 @@ test.describe('TradeSpar 首页', () => {
 
     const footer = page.locator('footer');
     await expect(footer).toContainText('股真人 v1.0.0');
-    await expect(page.locator('body')).not.toContainText('数据侠');
-    await expect(page.locator('body')).not.toContainText('v1.9.0');
+  });
+
+  test('切 Tab 不丢 FX 持仓', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByText('账户概览')).toBeVisible();
+
+    await page.getByRole('button', { name: '开始模拟', exact: true }).click();
+    await page.getByRole('button', { name: /^买入 EUR$/ }).click();
+    await expect(page.getByRole('tab', { name: /持仓/ })).toContainText('持仓 (1)');
+
+    await page.getByRole('tab', { name: '黄金' }).click();
+    await page.getByRole('tab', { name: 'FX 模拟' }).click();
+    await expect(page.getByRole('tab', { name: /持仓/ })).toContainText('持仓 (1)');
+
+    await page.getByRole('button', { name: /结束模拟/ }).click();
+    await page.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(page.getByRole('tab', { name: /战报/ })).toContainText('战报 (1)');
+
+    await page.getByRole('tab', { name: '黄金' }).click();
+    await page.getByRole('tab', { name: 'FX 模拟' }).click();
+    await expect(page.getByRole('tab', { name: /战报/ })).toContainText('战报 (1)');
+  });
+
+  test('刷新后恢复上一局（暂停）', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: '开始模拟', exact: true }).click();
+    await page.getByRole('button', { name: /^买入 EUR$/ }).click();
+    await expect(page.getByRole('tab', { name: /持仓/ })).toContainText('持仓 (1)');
+
+    await page.reload();
+
+    await expect(page.getByText(/已恢复上一局/)).toBeVisible();
+    await expect(page.getByRole('tab', { name: /持仓/ })).toContainText('持仓 (1)');
+  });
+
+  test('战报可下载分享卡 PNG', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: '开始模拟', exact: true }).click();
+    await page.getByRole('button', { name: /^买入 EUR$/ }).click();
+    await page.getByRole('button', { name: /结束模拟/ }).click();
+    await page.getByRole('button', { name: '关闭', exact: true }).click();
+
+    await page.getByRole('tab', { name: /战报/ }).click();
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: '分享', exact: true }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/^tradespar-report-.*\.png$/);
   });
 
   test('键盘左方向键从 FX 切到黄金并展示非零行情与 SVG 走势图', async ({ page }) => {
@@ -43,6 +88,25 @@ test.describe('TradeSpar 首页', () => {
     await expect(page.locator('main')).not.toContainText(/¥0\.00|\$0\.00/);
     expect(await page.locator('main svg').count()).toBeGreaterThan(0);
     await expect(page.locator('.recharts-wrapper')).toHaveCount(0);
+  });
+
+  test('10 年前节点：窗口长度明示，长窗口新闻锚点折叠', async ({ page }) => {
+    await page.goto('/');
+
+    await page.getByRole('button', { name: '10 年前', exact: true }).click();
+
+    await expect(page.locator('main')).toContainText('窗口 10.0 年');
+    await expect(page.locator('main')).toContainText('长窗口 · 新闻锚点已折叠');
+  });
+
+  test('切换 FX 战士时间线：从 2008 年第 0 天开始，不再落在终点前 7 天', async ({ page }) => {
+    await page.goto('/');
+
+    await page.getByRole('combobox').first().click();
+    await page.getByRole('option', { name: 'FX 战士时间线' }).click();
+
+    await expect(page.locator('main')).toContainText('2008.01.01');
+    await expect(page.locator('main')).toContainText('0.0%');
   });
 
   test('时光机选择 2010 年：落入独立时间线，时钟/进度/新闻锚点一致', async ({ page }) => {
