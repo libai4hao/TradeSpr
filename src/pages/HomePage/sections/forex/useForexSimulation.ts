@@ -115,6 +115,7 @@ export function useForexSimulation({
   const simStartedRef = useRef(simStarted);
   const anchorEnabledRef = useRef(anchorEnabled);
   const equityCurveRef = useRef<EquityPoint[]>(restoredFx?.equityCurve ?? []);
+  const getEquityCurve = useCallback(() => equityCurveRef.current, []);
   const skipResetRef = useRef(Boolean(restoredFx));
   useEffect(() => {
     frozenAnchorRef.current = frozenAnchor;
@@ -854,7 +855,7 @@ export function useForexSimulation({
     loans,
     equityEvents,
     frozenAnchor,
-    getEquityCurve: () => equityCurveRef.current,
+    getEquityCurve,
     loanSummary,
     loanAmount,
     loanRate,

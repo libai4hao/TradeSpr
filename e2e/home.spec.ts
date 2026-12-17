@@ -66,7 +66,23 @@ test.describe('TradeSpar 首页', () => {
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: '分享', exact: true }).click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toMatch(/^tradespar-report-.*\.png$/);
+    expect(download.suggestedFilename()).toMatch(/^tradespar-.*\.png$/);
+  });
+
+  test('320px 战报卡不横向溢出且分享按钮可见', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto('/');
+    await page.getByRole('button', { name: '开始模拟', exact: true }).click();
+    await page.getByRole('button', { name: /^买入 EUR$/ }).click();
+    await page.getByRole('button', { name: /结束模拟/ }).click();
+    await page.getByRole('button', { name: '关闭', exact: true }).click();
+    await page.getByRole('tab', { name: /战报/ }).click();
+
+    await expect(page.getByRole('button', { name: '分享', exact: true })).toBeVisible();
+    const overflow = await page.evaluate(
+      'document.documentElement.scrollWidth > document.documentElement.clientWidth + 1',
+    );
+    expect(overflow).toBe(false);
   });
 
   test('键盘左方向键从 FX 切到黄金并展示非零行情与 SVG 走势图', async ({ page }) => {

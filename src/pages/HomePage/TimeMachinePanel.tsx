@@ -39,12 +39,15 @@ export default function TimeMachinePanel({ tm }: { tm: TimeMachineController }) 
     handleReturnToNow,
   } = tm;
 
-  const windowDays = Math.max((timelineEndMs - progressStartMs) / 86400000, 1);
-  const windowLabel = windowDays >= 365
-    ? `${(windowDays / 365).toFixed(1)} 年`
-    : `${Math.max(1, Math.round(windowDays))} 天`;
+  const rawWindowDays = Math.max((timelineEndMs - progressStartMs) / 86400000, 0);
+  const windowDays = Math.max(rawWindowDays, 1);
+  const windowLabel = rawWindowDays < 1 / 24
+    ? '现在'
+    : rawWindowDays >= 365
+      ? `${(rawWindowDays / 365).toFixed(1)} 年`
+      : `${Math.max(1, Math.round(rawWindowDays))} 天`;
   // 长窗口按天数比例铺锚点会全部挤在 0% 附近，超过 400 天折叠为文字提示
-  const showNewsAnchors = windowDays <= 400;
+  const showNewsAnchors = rawWindowDays <= 400;
 
   return (
     <section

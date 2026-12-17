@@ -117,7 +117,7 @@ export function renderShareCard(report: ISimulationReport): HTMLCanvasElement {
 export function downloadShareCard(report: ISimulationReport): void {
   try {
     const canvas = renderShareCard(report);
-    const filename = `tradespar-report-${report.id}.png`;
+    const filename = `tradespar-${report.id.replace(/^report-/, '')}.png`;
     const triggerDownload = (href: string) => {
       const link = document.createElement('a');
       link.href = href;

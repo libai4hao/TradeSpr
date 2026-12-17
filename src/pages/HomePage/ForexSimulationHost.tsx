@@ -54,6 +54,16 @@ export default function ForexSimulationHost({
     onSkipToEnd: tm.handleSkipToEnd,
   });
 
+  const {
+    account,
+    positions,
+    history,
+    loans,
+    equityEvents,
+    reports,
+    frozenAnchor,
+    getEquityCurve,
+  } = ctrl;
   const snapshotRef = useRef<PersistedSimulation | null>(null);
 
   useEffect(() => {
@@ -71,14 +81,14 @@ export default function ForexSimulationHost({
         simStartTimeMs: tm.simStartTime?.getTime() ?? null,
       },
       fx: {
-        account: ctrl.account,
-        positions: ctrl.positions,
-        history: ctrl.history,
-        loans: ctrl.loans,
-        equityEvents: ctrl.equityEvents,
-        reports: ctrl.reports,
-        frozenAnchor: ctrl.frozenAnchor,
-        equityCurve: ctrl.getEquityCurve(),
+        account,
+        positions,
+        history,
+        loans,
+        equityEvents,
+        reports,
+        frozenAnchor,
+        equityCurve: getEquityCurve(),
       },
     };
   }, [
@@ -90,15 +100,14 @@ export default function ForexSimulationHost({
     tm.timeMachineId,
     tm.timelineId,
     tm.simStartTime,
-    ctrl.account,
-    ctrl.positions,
-    ctrl.history,
-    ctrl.loans,
-    ctrl.equityEvents,
-    ctrl.reports,
-    ctrl.frozenAnchor,
-    ctrl.getEquityCurve,
-    ctrl,
+    account,
+    positions,
+    history,
+    loans,
+    equityEvents,
+    reports,
+    frozenAnchor,
+    getEquityCurve,
   ]);
 
   useEffect(() => {

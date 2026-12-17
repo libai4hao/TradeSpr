@@ -187,17 +187,17 @@ export function ReportCard({
       animate={{ opacity: 1, y: 0 }}
       className="rounded-lg border border-border/30 bg-background/60 p-3 hover:border-primary/30 transition-colors"
     >
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Trophy className={`size-4 ${pnlTone(report.totalPnL)}`} />
-          <div>
-            <div className="text-sm font-medium">{report.timeline}</div>
-            <div className="text-[11px] text-muted-foreground">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Trophy className={`size-4 shrink-0 ${pnlTone(report.totalPnL)}`} />
+          <div className="min-w-0">
+            <div className="truncate text-sm font-medium">{report.timeline}</div>
+            <div className="truncate text-[11px] text-muted-foreground">
               {report.simStartTime} ~ {report.simEndTime}
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-3">
           <div className="text-right">
             <div
               className={`text-sm font-bold tabular-nums ${pnlTone(report.totalPnL)}`}
@@ -211,7 +211,7 @@ export function ReportCard({
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 text-xs"
+            className="h-7 px-1.5 text-xs sm:px-2.5"
             onClick={() => downloadShareCard(report)}
           >
             <Share2 className="size-3.5" />
@@ -220,7 +220,7 @@ export function ReportCard({
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 text-xs"
+            className="h-7 px-1.5 text-xs sm:px-2.5"
             onClick={onView}
           >
             详情
