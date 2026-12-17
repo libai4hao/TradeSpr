@@ -55,6 +55,49 @@ describe('simulation persistence', () => {
     expect(loadSimulationSnapshot()).toBeNull();
   });
 
+  it('损坏 JSON 时丢弃', () => {
+    sessionStorage.setItem('tradespar.sim.v1', '{');
+    expect(loadSimulationSnapshot()).toBeNull();
+  });
+
+  it('simTimeMs 非有限数字时丢弃', () => {
+    const snapshot = makeSnapshot();
+    (snapshot.sim as { simTimeMs: unknown }).simTimeMs = '2026-12-10';
+    sessionStorage.setItem('tradespar.sim.v1', JSON.stringify(snapshot));
+    expect(loadSimulationSnapshot()).toBeNull();
+  });
+
+  it('currentTimeMs 为 NaN 时丢弃（JSON 序列化为 null）', () => {
+    const snapshot = makeSnapshot();
+    (snapshot.sim as { currentTimeMs: unknown }).currentTimeMs = Number.NaN;
+    sessionStorage.setItem('tradespar.sim.v1', JSON.stringify(snapshot));
+    expect(loadSimulationSnapshot()).toBeNull();
+  });
+
+  it('positions 不是数组时丢弃', () => {
+    const snapshot = makeSnapshot();
+    (snapshot.fx as { positions: unknown }).positions = null;
+    sessionStorage.setItem('tradespar.sim.v1', JSON.stringify(snapshot));
+    expect(loadSimulationSnapshot()).toBeNull();
+  });
+
+  it('account 缺少数值字段时丢弃', () => {
+    const snapshot = makeSnapshot();
+    (snapshot.fx.account as unknown as { balance?: unknown }).balance = undefined;
+    sessionStorage.setItem('tradespar.sim.v1', JSON.stringify(snapshot));
+    expect(loadSimulationSnapshot()).toBeNull();
+  });
+
+  it('frozenAnchor 形状非法时丢弃', () => {
+    const snapshot = makeSnapshot();
+    (snapshot.fx as { frozenAnchor: unknown }).frozenAnchor = {
+      date: '2026-12-16',
+      rates: { usd: 'bad' },
+    };
+    sessionStorage.setItem('tradespar.sim.v1', JSON.stringify(snapshot));
+    expect(loadSimulationSnapshot()).toBeNull();
+  });
+
   it('clear 后不再恢复', () => {
     saveSimulationSnapshot(makeSnapshot());
     clearSimulationSnapshot();

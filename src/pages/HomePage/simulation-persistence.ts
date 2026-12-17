@@ -37,6 +37,69 @@ export interface PersistedSimulation {
   };
 }
 
+type UnknownRecord = Record<string, unknown>;
+
+const ACCOUNT_NUMBER_KEYS = [
+  'initialBalance',
+  'balance',
+  'equity',
+  'debt',
+  'realizedPnL',
+  'floatingPnL',
+] as const;
+
+const ARRAY_KEYS = [
+  'positions',
+  'history',
+  'loans',
+  'equityEvents',
+  'reports',
+  'equityCurve',
+] as const;
+
+function isRecord(value: unknown): value is UnknownRecord {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isValidAccount(value: unknown): value is IAccount {
+  if (!isRecord(value) || typeof value.currency !== 'string') return false;
+  return ACCOUNT_NUMBER_KEYS.every((key) => isFiniteNumber(value[key]));
+}
+
+function isValidAnchor(value: unknown): value is FxRealRateAnchor | null {
+  if (value === null) return true;
+  if (!isRecord(value) || typeof value.date !== 'string' || !isRecord(value.rates)) return false;
+  return Object.values(value.rates).every(isFiniteNumber);
+}
+
+/** 快照形状校验：损坏/旧格式数据直接丢弃，避免 Invalid Date 或数组读取崩溃。 */
+function isValidSnapshot(data: Partial<PersistedSimulation>): data is PersistedSimulation {
+  if (data.version !== VERSION || !isRecord(data.sim) || !isRecord(data.fx)) return false;
+
+  const sim = data.sim;
+  if (
+    !isFiniteNumber(sim.simTimeMs) ||
+    !isFiniteNumber(sim.currentTimeMs) ||
+    !isFiniteNumber(sim.speed) ||
+    typeof sim.simStarted !== 'boolean' ||
+    !isFiniteNumber(sim.initialBalance) ||
+    typeof sim.timeMachineId !== 'string' ||
+    typeof sim.timelineId !== 'string'
+  ) {
+    return false;
+  }
+  if (sim.simStartTimeMs !== null && !isFiniteNumber(sim.simStartTimeMs)) return false;
+
+  const fx = data.fx;
+  if (!isValidAccount(fx.account)) return false;
+  if (!ARRAY_KEYS.every((key) => Array.isArray(fx[key]))) return false;
+  return isValidAnchor(fx.frozenAnchor);
+}
+
 function getStorage(): Storage | null {
   try {
     if (typeof sessionStorage === 'undefined') return null;
@@ -54,8 +117,7 @@ export function loadSimulationSnapshot(): PersistedSimulation | null {
     const raw = storage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const data = JSON.parse(raw) as Partial<PersistedSimulation>;
-    if (data.version !== VERSION || !data.sim || !data.fx) return null;
-    return data as PersistedSimulation;
+    return isValidSnapshot(data) ? data : null;
   } catch {
     return null;
   }
