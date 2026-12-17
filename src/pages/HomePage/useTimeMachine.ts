@@ -133,7 +133,9 @@ export function useTimeMachine() {
   }, [simStarted, timelineId, triggerWarp]);
 
   const handleTimelineChange = useCallback((newTimelineId: string) => {
-    if (simStarted) return;
+    // 暂停/恢复在终点时，允许同时间线重置；不同时间线仍锁定，避免模拟中偷换场景
+    const atEnd = simTime.getTime() >= timelineEndMs;
+    if (simStarted && !(newTimelineId === timelineId && atEnd)) return;
     setRestoredFromStorage(false);
     const timeline = findTimelineById(newTimelineId);
     if (!timeline) return;
@@ -148,7 +150,7 @@ export function useTimeMachine() {
     // current 回到「现在往前 7 天」；独立时间线从起点开始（第 0 天），不再落在终点前 7 天
     setSimTime(new Date(newTimelineId === 'current' ? nowMs - 7 * 86400000 : startMs));
     setIsRunning(false);
-  }, [simStarted]);
+  }, [simStarted, simTime, timelineEndMs, timelineId]);
 
   const handleReturnToNow = useCallback(() => {
     if (simStarted) return;

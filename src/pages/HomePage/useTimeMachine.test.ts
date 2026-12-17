@@ -125,6 +125,27 @@ describe('useTimeMachine', () => {
     expect(result.current.simTime.getTime()).toBe(Date.now());
   });
 
+  it('暂停/停在终点时允许同时间线重置，不同时间线仍锁定（M2）', () => {
+    const { result } = renderHook(() => useTimeMachine());
+    const start = new Date(result.current.simTime);
+    act(() => result.current.onStartSimulation(start));
+    act(() => result.current.handleSkipToEnd());
+    expect(result.current.simTime.getTime()).toBe(result.current.timelineEndMs);
+    expect(result.current.simStarted).toBe(true);
+
+    // 同时间线在终点：允许重置为新 7 天窗口
+    act(() => result.current.handleTimelineChange('current'));
+    expect(result.current.timelineId).toBe('current');
+    expect(result.current.simTime.getTime()).toBe(Date.now() - 7 * DAY);
+    expect(result.current.timelineProgress).toBe(0);
+    expect(result.current.simStartTime).toBeNull();
+    expect(result.current.simStarted).toBe(true);
+
+    // 不同时间线在模拟中仍锁定
+    act(() => result.current.handleTimelineChange('year-2010'));
+    expect(result.current.timelineId).toBe('current');
+  });
+
   it('跳到终点：独立时间线落在终点并恢复运行（已启动且暂停时）', () => {
     const { result } = renderHook(() => useTimeMachine());
     act(() => result.current.handleTimeTravel('y2010'));
