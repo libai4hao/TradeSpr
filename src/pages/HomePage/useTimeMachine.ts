@@ -166,14 +166,14 @@ export function useTimeMachine() {
 
   const startSimulation = useCallback((startTime: Date) => {
     setRestoredFromStorage(false);
-    // 仅首次开始模拟时固定起点与终点；暂停后继续不能改写，否则进度窗口和「起点」会被重置
-    if (!simStarted) {
+    // 首次开始，或终点重置后 simStartTime 为空时补记起点；暂停后继续不能改写已有起点
+    if (!simStarted || !simStartTime) {
       if (timelineId === 'current') setCurrentTimeMs(Date.now());
       setSimStartTime(startTime);
       setSimStarted(true);
     }
     setIsRunning(true);
-  }, [simStarted, timelineId]);
+  }, [simStarted, timelineId, simStartTime]);
 
   const pauseSimulation = useCallback(() => setIsRunning(false), []);
 

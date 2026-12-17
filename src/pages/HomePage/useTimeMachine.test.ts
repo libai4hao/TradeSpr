@@ -146,6 +146,19 @@ describe('useTimeMachine', () => {
     expect(result.current.timelineId).toBe('current');
   });
 
+  it('终点重置后再开始会补记起点（M2 续）', () => {
+    const { result } = renderHook(() => useTimeMachine());
+    act(() => result.current.onStartSimulation(new Date(result.current.simTime)));
+    act(() => result.current.handleSkipToEnd());
+    act(() => result.current.handleTimelineChange('current'));
+    expect(result.current.simStartTime).toBeNull();
+
+    const restartedAt = new Date(result.current.simTime);
+    act(() => result.current.onStartSimulation(restartedAt));
+    expect(result.current.simStartTime?.getTime()).toBe(restartedAt.getTime());
+    expect(result.current.isRunning).toBe(true);
+  });
+
   it('跳到终点：独立时间线落在终点并恢复运行（已启动且暂停时）', () => {
     const { result } = renderHook(() => useTimeMachine());
     act(() => result.current.handleTimeTravel('y2010'));
