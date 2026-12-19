@@ -7,7 +7,7 @@ bun install
 # 2. 启动开发服务器
 bun run dev
 
-# 普通构建（走 scripts/build.sh，需要 bash：Git Bash / WSL / macOS / Linux）
+# 生产构建（scripts/build.mjs，纯 Node，跨平台）
 bun run build
 
 # 独立部署版本（纯 Node，Windows 可直接跑）

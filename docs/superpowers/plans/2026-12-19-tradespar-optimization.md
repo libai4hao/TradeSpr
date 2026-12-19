@@ -180,13 +180,13 @@ git commit -m "chore: move tailwindcss to devDependencies, align version, add en
 - Create: `scripts/build.mjs`（Node 版，移植 `scripts/build.sh` 的 1-6 步）
 - Modify: `package.json:8`（`"build": "node scripts/build.mjs"`）
 - Modify: `.github/workflows/ci.yml`（在 `Build standalone` 后加 `Build production` 步骤并断言产物）
-- 保留: `scripts/build.sh`（暂留作参考；确认 `build.mjs` 稳定后在后续提交删除）
+- 删除: `scripts/build.sh`（`build.mjs` 已逐条等价验证，含 shared/static 与 capabilities 分支实跑；统一入口后不再双维护）
 
 **Interfaces:**
 - Consumes: 环境变量 `CLIENT_BASE_PATH / MIAODA_APP_ID / MIAODA_RESOURCE_CDN_PREFIX / MIAODA_STATIC_CDN_PREFIX / NODE_ENV`（见 `build.sh:9-29`）。
 - Produces: `dist/output/index.html`、`dist/output/assets/*`、`dist/output_resource/`、`dist/output_static/`、`dist/output_capabilities/`。
 
-**说明**：`build.mjs` 用 `node:fs`/`node:path` 复刻 build.sh 的 copy/占位符替换逻辑；`CLIENT_BASE_PATH` 若是 Windows 盘符路径则按 `build-vite.mjs:16-18` 规则改写。占位符替换规则照抄 `build.sh:88-94`。
+**说明**：`build.mjs` 用 `node:fs`/`node:path` 复刻原 build.sh 的 copy/占位符替换逻辑；`CLIENT_BASE_PATH` 若是 Windows 盘符路径则按 `build-vite.mjs:16-18` 规则改写。
 
 - [ ] **Step 1: 写 `scripts/build.mjs`**（Node 实现，`process.exit(1)` on error；调用 `build-vite.mjs standalone --outDir dist/client --emptyOutDir`）。
 

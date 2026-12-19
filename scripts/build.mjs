@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 跨平台构建脚本：与 scripts/build.sh 等价，避免 Windows 依赖 WSL/Git Bash。
+// 跨平台构建脚本：纯 Node 实现，避免 Windows 依赖 WSL/Git Bash。
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -11,7 +11,7 @@ const outputResource = path.join(root, 'dist', 'output_resource')
 const outputStatic = path.join(root, 'dist', 'output_static')
 const outputCapabilities = path.join(root, 'dist', 'output_capabilities')
 
-// 映射平台环境变量到 preset 期望的变量名（与 build.sh 一致）
+// 映射平台环境变量到 preset 期望的变量名
 const env = { ...process.env }
 const rawBase = env.CLIENT_BASE_PATH ?? ''
 if (rawBase && /^[A-Za-z]:[\\/]/.test(rawBase)) {
