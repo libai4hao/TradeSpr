@@ -27,6 +27,7 @@ import { useFxRealRates, type FxRealRateAnchor } from '@/hooks/useFxRealRates';
 import { formatDateTime, formatSignedUsd } from './format';
 import { settleAccountAtTime } from './settle';
 import { resolveSimulationStart } from './start-simulation';
+import { closeAllPositions, closeOnePosition } from './close-position';
 import { loadSimulationSnapshot } from '../../simulation-persistence';
 
 export interface ForexSimulationProps {
@@ -618,26 +619,15 @@ export function useForexSimulation({
       showToast('success', '当前没有持仓');
       return;
     }
-    const closedList: IClosedTrade[] = positions.map((pos) => ({
-      ...pos,
-      closePrice: pos.currentPrice,
-      pnl: +pos.floatingPnL.toFixed(2),
-      closeTime: formatDateTime(simTime),
-    }));
-    const totalPnL = closedList.reduce((total, trade) => total + trade.pnl, 0);
+    const { account: nextAccount, closed } = closeAllPositions(
+      account,
+      positions,
+      formatDateTime(simTime),
+    );
+    const totalPnL = +closed.reduce((total, trade) => total + trade.pnl, 0).toFixed(2);
     setPositions([]);
-    setHistory((prev) => [...closedList, ...prev]);
-    setAccount((prev) => {
-      const newBalance = +(prev.balance + totalPnL).toFixed(2);
-      const newRealized = +(prev.realizedPnL + totalPnL).toFixed(2);
-      return {
-        ...prev,
-        balance: newBalance,
-        realizedPnL: newRealized,
-        floatingPnL: 0,
-        equity: +(newBalance - prev.debt).toFixed(2),
-      };
-    });
+    setHistory((prev) => [...closed, ...prev]);
+    setAccount(nextAccount);
     const pnlText = formatSignedUsd(totalPnL);
     showToast(totalPnL >= 0 ? 'success' : 'error', `全部平仓完成，累计盈亏 ${pnlText}`);
     setShowAllInConfirm(false);
@@ -647,28 +637,15 @@ export function useForexSimulation({
     const pos = positions.find((p) => p.id === posId);
     if (!pos) return;
 
-    const pnl = +pos.floatingPnL.toFixed(2);
-    const closed: IClosedTrade = {
-      ...pos,
-      closePrice: pos.currentPrice,
-      pnl,
-      closeTime: formatDateTime(simTime),
-    };
-
+    const { account: nextAccount, closed } = closeOnePosition(
+      account,
+      pos,
+      formatDateTime(simTime),
+    );
+    const pnl = closed.pnl;
     setPositions((prev) => prev.filter((p) => p.id !== posId));
     setHistory((prev) => [closed, ...prev]);
-    setAccount((prev) => {
-      const newBalance = +(prev.balance + pnl).toFixed(2);
-      const newRealized = +(prev.realizedPnL + pnl).toFixed(2);
-      const remainingFloating = prev.floatingPnL - pnl;
-      return {
-        ...prev,
-        balance: newBalance,
-        realizedPnL: newRealized,
-        floatingPnL: remainingFloating,
-        equity: +(newBalance + remainingFloating - prev.debt).toFixed(2),
-      };
-    });
+    setAccount(nextAccount);
 
     const pnlText = formatSignedUsd(pnl);
     showToast(pnl >= 0 ? 'success' : 'error', `已平仓，盈亏 ${pnlText}`);
