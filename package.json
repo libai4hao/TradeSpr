@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "build": "bash scripts/build.sh",
+    "build": "node scripts/build.mjs",
     "build:lark": "node scripts/build-vite.mjs lark",
     "build:standalone": "node scripts/build-vite.mjs standalone",
     "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
