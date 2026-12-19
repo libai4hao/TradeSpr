@@ -103,4 +103,31 @@ describe('simulation persistence', () => {
     clearSimulationSnapshot();
     expect(loadSimulationSnapshot()).toBeNull();
   });
+
+  it('positions 元素缺字段时丢弃', () => {
+    const snapshot = makeSnapshot();
+    snapshot.fx.positions = [{ id: 'p1' } as never];
+    sessionStorage.setItem('tradespar.sim.v1', JSON.stringify(snapshot));
+    expect(loadSimulationSnapshot()).toBeNull();
+  });
+
+  it('equityCurve 元素 t 非数字时丢弃', () => {
+    const snapshot = makeSnapshot();
+    (snapshot.fx.equityCurve as unknown[]).push({ t: 'x', equity: 1 });
+    sessionStorage.setItem('tradespar.sim.v1', JSON.stringify(snapshot));
+    expect(loadSimulationSnapshot()).toBeNull();
+  });
+
+  it('loans 元素 principal 非数字时丢弃', () => {
+    const snapshot = makeSnapshot();
+    (snapshot.fx.loans as unknown[]).push({
+      id: 'l',
+      principal: 'a',
+      rate: 0.08,
+      totalRepay: 1,
+      borrowedTime: 'x',
+    });
+    sessionStorage.setItem('tradespar.sim.v1', JSON.stringify(snapshot));
+    expect(loadSimulationSnapshot()).toBeNull();
+  });
 });

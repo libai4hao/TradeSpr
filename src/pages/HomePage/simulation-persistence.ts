@@ -76,6 +76,93 @@ function isValidAnchor(value: unknown): value is FxRealRateAnchor | null {
   return Object.values(value.rates).every(isFiniteNumber);
 }
 
+function isValidPair(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.symbol === 'string' &&
+    typeof value.base === 'string' &&
+    typeof value.quote === 'string' &&
+    typeof value.name === 'string' &&
+    isFiniteNumber(value.basePrice) &&
+    isFiniteNumber(value.pip)
+  );
+}
+
+function isValidPosition(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.id === 'string' &&
+    isValidPair(value.pair) &&
+    (value.direction === 'buy' || value.direction === 'sell') &&
+    isFiniteNumber(value.amount) &&
+    isFiniteNumber(value.openPrice) &&
+    isFiniteNumber(value.currentPrice) &&
+    typeof value.openTime === 'string' &&
+    isFiniteNumber(value.floatingPnL)
+  );
+}
+
+function isValidClosedTrade(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.id === 'string' &&
+    isValidPair(value.pair) &&
+    (value.direction === 'buy' || value.direction === 'sell') &&
+    isFiniteNumber(value.amount) &&
+    isFiniteNumber(value.openPrice) &&
+    isFiniteNumber(value.closePrice) &&
+    isFiniteNumber(value.pnl) &&
+    typeof value.openTime === 'string' &&
+    typeof value.closeTime === 'string'
+  );
+}
+
+function isValidLoan(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.id === 'string' &&
+    isFiniteNumber(value.principal) &&
+    isFiniteNumber(value.rate) &&
+    isFiniteNumber(value.totalRepay) &&
+    typeof value.borrowedTime === 'string'
+  );
+}
+
+function isValidEquityEvent(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return typeof value.time === 'string' && isFiniteNumber(value.amount);
+}
+
+function isValidEquityPoint(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return isFiniteNumber(value.t) && isFiniteNumber(value.equity);
+}
+
+function isValidReport(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.id === 'string' &&
+    typeof value.startTime === 'string' &&
+    typeof value.endTime === 'string' &&
+    typeof value.timeline === 'string' &&
+    isFiniteNumber(value.initialBalance) &&
+    isFiniteNumber(value.finalBalance) &&
+    isFiniteNumber(value.finalEquity) &&
+    isFiniteNumber(value.totalPnL) &&
+    (value.reason === 'manual' || value.reason === 'margin_call' || value.reason === 'timeline_end')
+  );
+}
+
+/** 每个数组字段的元素级校验：损坏元素会让下游算出 NaN，必须整份丢弃。 */
+const ARRAY_VALIDATORS: Record<(typeof ARRAY_KEYS)[number], (value: unknown) => boolean> = {
+  positions: isValidPosition,
+  history: isValidClosedTrade,
+  loans: isValidLoan,
+  equityEvents: isValidEquityEvent,
+  reports: isValidReport,
+  equityCurve: isValidEquityPoint,
+};
+
 /** 快照形状校验：损坏/旧格式数据直接丢弃，避免 Invalid Date 或数组读取崩溃。 */
 function isValidSnapshot(data: Partial<PersistedSimulation>): data is PersistedSimulation {
   if (data.version !== VERSION || !isRecord(data.sim) || !isRecord(data.fx)) return false;
@@ -96,7 +183,13 @@ function isValidSnapshot(data: Partial<PersistedSimulation>): data is PersistedS
 
   const fx = data.fx;
   if (!isValidAccount(fx.account)) return false;
-  if (!ARRAY_KEYS.every((key) => Array.isArray(fx[key]))) return false;
+  if (
+    !ARRAY_KEYS.every(
+      (key) => Array.isArray(fx[key]) && fx[key].every(ARRAY_VALIDATORS[key]),
+    )
+  ) {
+    return false;
+  }
   return isValidAnchor(fx.frozenAnchor);
 }
 
