@@ -377,7 +377,7 @@ export function useForexAccount({
       return;
     }
     const closeTime = formatDateTime(simTime);
-    const { closed } = closeAllPositions(
+    const { account: nextAccount, closed } = closeAllPositions(
       account,
       positions,
       closeTime,
@@ -385,7 +385,7 @@ export function useForexAccount({
     const totalPnL = +closed.reduce((total, trade) => total + trade.pnl, 0).toFixed(2);
     setPositions([]);
     setHistory((prev) => [...closed, ...prev]);
-    setAccount((prev) => closeAllPositions(prev, positions, closeTime).account);
+    setAccount(nextAccount);
     const pnlText = formatSignedUsd(totalPnL);
     showToast(totalPnL >= 0 ? 'success' : 'error', `全部平仓完成，累计盈亏 ${pnlText}`);
     setShowAllInConfirm(false);
@@ -396,7 +396,7 @@ export function useForexAccount({
     if (!pos) return;
 
     const closeTime = formatDateTime(simTime);
-    const { closed } = closeOnePosition(
+    const { account: nextAccount, closed } = closeOnePosition(
       account,
       pos,
       closeTime,
@@ -404,7 +404,7 @@ export function useForexAccount({
     const pnl = closed.pnl;
     setPositions((prev) => prev.filter((p) => p.id !== posId));
     setHistory((prev) => [closed, ...prev]);
-    setAccount((prev) => closeOnePosition(prev, pos, closeTime).account);
+    setAccount(nextAccount);
 
     const pnlText = formatSignedUsd(pnl);
     showToast(pnl >= 0 ? 'success' : 'error', `已平仓，盈亏 ${pnlText}`);

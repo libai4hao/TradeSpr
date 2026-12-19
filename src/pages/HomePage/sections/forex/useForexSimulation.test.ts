@@ -295,5 +295,39 @@ describe('useForexSimulation', () => {
       expect(result.current.history[0].id).toBe('p1');
       expect(result.current.account.balance).toBe(10000);
     });
+
+    it('全部平仓（非零盈亏）：余额与历史 pnl 由同一次结算得出', () => {
+      const open = +(price * 0.98).toFixed(6);
+      const p1 = { ...makePosition('p1', 1000), openPrice: open, currentPrice: price };
+      const p2 = { ...makePosition('p2', 2000), openPrice: open, currentPrice: price };
+      seedSnapshot([p1, p2]);
+      const props = makeProps({ simStarted: true });
+      const { result } = renderHook(() => useForexSimulation(props));
+
+      act(() => result.current.handleAllInSell());
+
+      const historyPnl = +result.current.history
+        .reduce((total, trade) => total + trade.pnl, 0)
+        .toFixed(2);
+      expect(historyPnl).toBeGreaterThan(0);
+      expect(result.current.account.balance - 10000).toBeCloseTo(historyPnl, 1);
+      expect(result.current.account.realizedPnL).toBeCloseTo(historyPnl, 1);
+    });
+
+    it('单笔平仓（非零盈亏）：余额变化等于该笔历史 pnl', () => {
+      const open = +(price * 1.02).toFixed(6);
+      const p1 = { ...makePosition('p1', 1500), openPrice: open, currentPrice: price };
+      seedSnapshot([p1, makePosition('p2', 2)]);
+      const props = makeProps({ simStarted: true });
+      const { result } = renderHook(() => useForexSimulation(props));
+
+      act(() => result.current.handleClosePosition('p1'));
+
+      expect(result.current.history[0].pnl).toBeLessThan(0);
+      expect(result.current.account.balance - 10000).toBeCloseTo(
+        result.current.history[0].pnl,
+        1,
+      );
+    });
   });
 });
