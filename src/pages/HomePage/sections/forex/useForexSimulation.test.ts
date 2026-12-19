@@ -6,6 +6,9 @@ import {
   TIMELINES,
   getPriceAtTimeAnchored,
   getRealRateForPair,
+  getInitialAccount,
+  type IAccount,
+  type IPosition,
 } from '@/data/forex-trading';
 import { useFxRealRates, type FxRealRateAnchor } from '@/hooks/useFxRealRates';
 import { useForexSimulation, type ForexSimulationProps } from './useForexSimulation';
@@ -217,5 +220,80 @@ describe('useForexSimulation', () => {
     expect(props.onTimelineChange).toHaveBeenCalledWith('current');
     const start = vi.mocked(props.onStartSimulation).mock.calls[0][0];
     expect(Math.abs(start.getTime() - (Date.now() - 7 * DAY))).toBeLessThan(2000);
+  });
+
+  describe('平仓账本（快照恢复的持仓）', () => {
+    const price = getPriceAtTimeAnchored(eurUsd, simTime, currentTimeline, null);
+
+    function makePosition(id: string, amount: number): IPosition {
+      return {
+        id,
+        pair: eurUsd,
+        direction: 'buy',
+        amount,
+        openPrice: price,
+        currentPrice: price,
+        openTime: '2026-12-10 00:00:00',
+        floatingPnL: 0,
+      };
+    }
+
+    function seedSnapshot(positions: IPosition[]): void {
+      const account: IAccount = { ...getInitialAccount(10000), debt: 0 };
+      sessionStorage.setItem(
+        'tradespar.sim.v1',
+        JSON.stringify({
+          version: 1,
+          savedAt: Date.now(),
+          sim: {
+            simTimeMs: simTime.getTime(),
+            currentTimeMs: simTime.getTime(),
+            speed: 60,
+            simStarted: true,
+            initialBalance: 10000,
+            timeMachineId: '7d',
+            timelineId: 'current',
+            simStartTimeMs: simTime.getTime(),
+          },
+          fx: {
+            account,
+            positions,
+            history: [],
+            loans: [],
+            equityEvents: [],
+            reports: [],
+            frozenAnchor: null,
+            equityCurve: [],
+          },
+        }),
+      );
+    }
+
+    it('全部平仓：清空持仓、写入历史、浮动盈亏归零', () => {
+      seedSnapshot([makePosition('p1', 1), makePosition('p2', 2)]);
+      const props = makeProps({ simStarted: true });
+      const { result } = renderHook(() => useForexSimulation(props));
+      expect(result.current.positions).toHaveLength(2);
+
+      act(() => result.current.handleAllInSell());
+
+      expect(result.current.positions).toHaveLength(0);
+      expect(result.current.history).toHaveLength(2);
+      expect(result.current.account.floatingPnL).toBe(0);
+      expect(result.current.account.balance).toBe(10000);
+    });
+
+    it('单笔平仓：只移除目标持仓并只记一笔历史', () => {
+      seedSnapshot([makePosition('p1', 1), makePosition('p2', 2)]);
+      const props = makeProps({ simStarted: true });
+      const { result } = renderHook(() => useForexSimulation(props));
+
+      act(() => result.current.handleClosePosition('p1'));
+
+      expect(result.current.positions.map((p) => p.id)).toEqual(['p2']);
+      expect(result.current.history).toHaveLength(1);
+      expect(result.current.history[0].id).toBe('p1');
+      expect(result.current.account.balance).toBe(10000);
+    });
   });
 });

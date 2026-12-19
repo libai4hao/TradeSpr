@@ -130,4 +130,34 @@ describe('simulation persistence', () => {
     sessionStorage.setItem('tradespar.sim.v1', JSON.stringify(snapshot));
     expect(loadSimulationSnapshot()).toBeNull();
   });
+
+  it('positions 元素为 null 时丢弃', () => {
+    const snapshot = makeSnapshot();
+    (snapshot.fx.positions as unknown[]).push(null);
+    sessionStorage.setItem('tradespar.sim.v1', JSON.stringify(snapshot));
+    expect(loadSimulationSnapshot()).toBeNull();
+  });
+
+  it('history 元素缺少 closeTime 时丢弃', () => {
+    const snapshot = makeSnapshot();
+    (snapshot.fx.history as unknown[]).push({
+      id: 'h1',
+      pair: { symbol: 'EUR/USD', base: 'EUR', quote: 'USD', name: '欧元/美元', basePrice: 1.08, pip: 0.0001 },
+      direction: 'buy',
+      amount: 1,
+      openPrice: 1.08,
+      closePrice: 1.09,
+      pnl: 1,
+      openTime: '2026-12-10 00:00:00',
+    });
+    sessionStorage.setItem('tradespar.sim.v1', JSON.stringify(snapshot));
+    expect(loadSimulationSnapshot()).toBeNull();
+  });
+
+  it('元素带多余未知字段时仍接受（向前兼容）', () => {
+    const snapshot = makeSnapshot();
+    (snapshot.fx.equityCurve as unknown[]).push({ t: 1, equity: 100, futureField: 'x' });
+    sessionStorage.setItem('tradespar.sim.v1', JSON.stringify(snapshot));
+    expect(loadSimulationSnapshot()).not.toBeNull();
+  });
 });
