@@ -158,7 +158,7 @@ export default function HomePage() {
   const handleStartSimulation = useCallback((startTime: Date) => {
     // 重启时子组件传入修正后的起点；闭包里的 simTime 在该场景已过期
     if (!(startTime instanceof Date) || isNaN(startTime.getTime()) || startTime.getTime() === 0) {
-      import('sonner').then(({ toast }) => {
+      void import('sonner').then(({ toast }) => {
         toast.error('模拟起点时间无效，请重新选择时间节点');
       });
       return;

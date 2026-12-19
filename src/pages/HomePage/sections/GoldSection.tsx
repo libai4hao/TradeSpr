@@ -226,7 +226,7 @@ export default function GoldSection() {
               </p>
             </div>
           </div>
-          <Button variant="ghost" size="icon" onClick={handleRefresh} aria-label="刷新金价">
+          <Button variant="ghost" size="icon" onClick={() => void handleRefresh()} aria-label="刷新金价">
             <RefreshCw className={`size-4 ${refreshing ? 'animate-spin' : ''}`} />
           </Button>
         </CardHeader>
@@ -338,4 +338,3 @@ export default function GoldSection() {
     </motion.section>
   );
 }
-

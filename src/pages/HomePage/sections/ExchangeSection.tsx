@@ -94,7 +94,7 @@ export default function ExchangeSection() {
               </p>
             </div>
           </div>
-          <Button variant="ghost" size="icon" onClick={handleRefresh} aria-label="刷新汇率">
+          <Button variant="ghost" size="icon" onClick={() => void handleRefresh()} aria-label="刷新汇率">
             <RefreshCw className={`size-4 ${refreshing ? 'animate-spin' : ''}`} />
           </Button>
         </CardHeader>

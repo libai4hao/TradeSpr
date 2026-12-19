@@ -15,6 +15,10 @@ export default [
     languageOptions: {
       ecmaVersion: 2022,
       globals: globals.browser,
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
     },
     plugins: {
       'react-refresh': reactRefresh,
@@ -24,6 +28,10 @@ export default [
         'warn',
         { allowConstantExport: true },
       ],
+      // 只开这两条类型化规则：能抓出未 await 的 Promise 与把 Promise 传给非 async 回调。
+      // 全量 recommendedTypeChecked 会带来数百条 any 相关告警，暂不引入。
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
     },
   },
   {

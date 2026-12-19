@@ -261,7 +261,7 @@ git commit -m "build: cross-platform Node build + CI verifies dist/output"
 | T4 build.mjs + CI 产物校验 | 完成 | `ffe0023` |
 | 评审后续（函数式 setAccount、平仓/快照边界测试） | 完成 | `fc03e4d` |
 | CI 加 setup-node 22 | 完成 | `b7841b9` |
-| T5 ESLint 类型化 | 未开始（阶段二） | — |
+| T5 ESLint 类型化 | 完成（只开 `no-floating-promises` / `no-misused-promises`） | 见 `git log` |
 | T6 组件/hook 拆分 | 未开始（阶段二） | — |
 
 验证：`npm run lint` 0 错（typecheck + eslint），`npm test` 20 文件 / 145 用例全绿，`npm run build` 产出 `dist/output/index.html`。
