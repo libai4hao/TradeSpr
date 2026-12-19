@@ -262,6 +262,6 @@ git commit -m "build: cross-platform Node build + CI verifies dist/output"
 | 评审后续（函数式 setAccount、平仓/快照边界测试） | 完成 | `fc03e4d` |
 | CI 加 setup-node 22 | 完成 | `b7841b9` |
 | T5 ESLint 类型化 | 完成（只开 `no-floating-promises` / `no-misused-promises`） | 见 `git log` |
-| T6 组件/hook 拆分 | 完成（阶段二首刀：TradeCard 675→450 行，抽出 MusicPanel / OrderForm，hook 仍为单文件 1058 行） | — |
+| T6 组件/hook 拆分 | 完成（TradeCard 675→430 行抽出 MusicPanel / OrderForm；useForexSimulation 901 行拆为 market/audio/account 三 hook + 门面） | — |
 
 验证：`npm run lint` 0 错（typecheck + eslint），`npm test` 20 文件 / 145 用例全绿，`npm run build` 产出 `dist/output/index.html`。
