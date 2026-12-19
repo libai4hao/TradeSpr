@@ -1,8 +1,10 @@
 import type { IAccount, IClosedTrade, IPosition } from '@/data/forex-trading';
 
 /**
- * 平仓账本口径（供「全部平仓」「单笔平仓」共用，与 settle.ts 对齐）：
+ * 平仓账本口径（供「全部平仓」「单笔平仓」共用）：
  * - 余额不足时 `balance` 夹 0，shortfall 记入 `debt`，避免余额为负；
+ * - 与 settle.ts 的「夹 0 + shortfall 入 debt」一致；区别是平仓不清算贷款，
+ *   故 `debt` 在既有欠款上累加（settle 结算时会把 debt 重置为本次 shortfall）；
  * - `realizedPnL` 累加本次盈亏，`floatingPnL` 扣除已平仓位后的浮动；
  * - `equity = balance + floatingAfter - debt`。
  */

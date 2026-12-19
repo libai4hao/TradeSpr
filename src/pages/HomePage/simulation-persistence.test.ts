@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { getInitialAccount } from '@/data/forex-trading';
+import { FOREX_PAIRS, TIMELINES, generateReport, getInitialAccount } from '@/data/forex-trading';
 import {
   clearSimulationSnapshot,
   loadSimulationSnapshot,
@@ -159,5 +159,54 @@ describe('simulation persistence', () => {
     (snapshot.fx.equityCurve as unknown[]).push({ t: 1, equity: 100, futureField: 'x' });
     sessionStorage.setItem('tradespar.sim.v1', JSON.stringify(snapshot));
     expect(loadSimulationSnapshot()).not.toBeNull();
+  });
+
+  it('各类数组都带一条真实元素时，整份快照应被接受（不误拒合法数据）', () => {
+    const snapshot = makeSnapshot();
+    const pair = FOREX_PAIRS[0];
+    const openTime = '2026-12-10 00:00:00';
+    snapshot.fx.positions.push({
+      id: 'p1',
+      pair,
+      direction: 'buy',
+      amount: 1,
+      openPrice: pair.basePrice,
+      currentPrice: pair.basePrice,
+      openTime,
+      floatingPnL: 0,
+    });
+    snapshot.fx.history.push({
+      id: 'h1',
+      pair,
+      direction: 'sell',
+      amount: 1,
+      openPrice: pair.basePrice,
+      closePrice: pair.basePrice,
+      pnl: 0,
+      openTime,
+      closeTime: openTime,
+    });
+    snapshot.fx.loans.push({ id: 'l1', principal: 100, rate: 0.08, totalRepay: 108, borrowedTime: openTime });
+    snapshot.fx.equityEvents.push({ time: openTime, amount: 100 });
+    snapshot.fx.reports.push(
+      generateReport(
+        snapshot.fx.account,
+        [],
+        new Date(openTime),
+        new Date(openTime),
+        new Date(openTime),
+        new Date(openTime),
+        TIMELINES[0],
+        'manual',
+      ),
+    );
+    snapshot.fx.equityCurve.push({ t: 1, equity: 10000 });
+    sessionStorage.setItem('tradespar.sim.v1', JSON.stringify(snapshot));
+
+    const loaded = loadSimulationSnapshot();
+    expect(loaded).not.toBeNull();
+    expect(loaded?.fx.positions).toHaveLength(1);
+    expect(loaded?.fx.history).toHaveLength(1);
+    expect(loaded?.fx.reports[0].reason).toBe('manual');
   });
 });
