@@ -90,7 +90,7 @@ export default function OrderForm({ ctrl, simStarted }: OrderFormProps) {
           <button
             type="button"
             onClick={() => setDirection('buy')}
-            className={`h-10 rounded-lg text-sm font-semibold flex items-center justify-center gap-1 transition-all ${
+            className={`h-10 rounded-lg text-sm font-semibold flex items-center justify-center gap-1 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/50 ${
               direction === 'buy'
                 ? 'bg-rose-500 text-white shadow-sm'
                 : 'border border-rose-400/25 bg-rose-500/5 text-rose-300 hover:bg-rose-500/15'
@@ -102,7 +102,7 @@ export default function OrderForm({ ctrl, simStarted }: OrderFormProps) {
           <button
             type="button"
             onClick={() => setDirection('sell')}
-            className={`h-10 rounded-lg text-sm font-semibold flex items-center justify-center gap-1 transition-all ${
+            className={`h-10 rounded-lg text-sm font-semibold flex items-center justify-center gap-1 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/50 ${
               direction === 'sell'
                 ? 'bg-emerald-600 text-white shadow-sm'
                 : 'border border-emerald-400/25 bg-emerald-500/5 text-emerald-300 hover:bg-emerald-500/15'
@@ -124,7 +124,7 @@ export default function OrderForm({ ctrl, simStarted }: OrderFormProps) {
                   key={v}
                   type="button"
                   onClick={() => setAmount(String(v))}
-                  className="text-[10px] px-1.5 py-0.5 rounded bg-muted/50 hover:bg-muted text-muted-foreground"
+                  className="text-[10px] px-1.5 py-0.5 rounded bg-muted/50 hover:bg-muted text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/50"
                 >
                   {v}
                 </button>
@@ -159,7 +159,7 @@ export default function OrderForm({ ctrl, simStarted }: OrderFormProps) {
           <button
             type="button"
             onClick={() => setShowAllInConfirm(true)}
-            className={`w-full h-9 text-xs font-semibold rounded-lg border transition-all mb-2 ${
+            className={`w-full h-9 text-xs font-semibold rounded-lg border transition-all mb-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/50 ${
               direction === 'buy'
                 ? 'border-rose-500/30 bg-rose-500/5 text-rose-300 hover:bg-rose-500/10'
                 : 'border-emerald-500/30 bg-emerald-500/5 text-emerald-300 hover:bg-emerald-500/10'

@@ -34,7 +34,7 @@ export default function MusicPanel({ ctrl }: { ctrl: ForexSimulationController }
               <button
                 key={track.id}
                 onClick={() => handleMusicChange(track.id)}
-                className={`w-full text-left px-2 py-1.5 rounded-md text-xs flex items-center gap-2 transition-colors ${
+                className={`w-full text-left px-2 py-1.5 rounded-md text-xs flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/50 ${
                   currentMusicId === track.id
                     ? 'bg-primary/10 text-primary'
                     : 'hover:bg-muted/50 text-foreground'
