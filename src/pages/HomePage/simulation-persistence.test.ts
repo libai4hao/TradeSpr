@@ -154,6 +154,26 @@ describe('simulation persistence', () => {
     expect(loadSimulationSnapshot()).toBeNull();
   });
 
+  it('reports 元素缺少 simEndTime 时丢弃（ForexRows 会读取并 split）', () => {
+    const snapshot = makeSnapshot();
+    const openTime = '2026-12-10 00:00:00';
+    const report = generateReport(
+      snapshot.fx.account,
+      [],
+      new Date(openTime),
+      new Date(openTime),
+      new Date(openTime),
+      new Date(openTime),
+      TIMELINES[0],
+      'manual',
+    );
+    const broken = { ...report } as Record<string, unknown>;
+    delete broken.simEndTime;
+    (snapshot.fx.reports as unknown[]).push(broken);
+    sessionStorage.setItem('tradespar.sim.v1', JSON.stringify(snapshot));
+    expect(loadSimulationSnapshot()).toBeNull();
+  });
+
   it('元素带多余未知字段时仍接受（向前兼容）', () => {
     const snapshot = makeSnapshot();
     (snapshot.fx.equityCurve as unknown[]).push({ t: 1, equity: 100, futureField: 'x' });

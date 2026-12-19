@@ -144,11 +144,15 @@ function isValidReport(value: unknown): boolean {
     typeof value.id === 'string' &&
     typeof value.startTime === 'string' &&
     typeof value.endTime === 'string' &&
+    typeof value.simStartTime === 'string' &&
+    typeof value.simEndTime === 'string' &&
     typeof value.timeline === 'string' &&
     isFiniteNumber(value.initialBalance) &&
     isFiniteNumber(value.finalBalance) &&
     isFiniteNumber(value.finalEquity) &&
     isFiniteNumber(value.totalPnL) &&
+    isFiniteNumber(value.totalReturn) &&
+    isFiniteNumber(value.maxDrawdown) &&
     (value.reason === 'manual' || value.reason === 'margin_call' || value.reason === 'timeline_end')
   );
 }
