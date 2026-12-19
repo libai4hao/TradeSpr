@@ -1,4 +1,3 @@
-import { motion, AnimatePresence } from 'framer-motion';
 import {
   Globe,
   Swords,
@@ -14,30 +13,18 @@ import {
   Music,
   Volume2,
   VolumeX,
-  Volume1,
-  Play,
   Trophy,
   FastForward,
   Wallet,
-  ArrowUpRight,
-  ArrowDownRight,
   Layers,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { Slider } from '@/components/ui/slider';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import MiniTrendChart from '@/components/MiniTrendChart';
-import { FOREX_PAIRS, MUSIC_TRACKS } from '@/data/forex-trading';
+import MusicPanel from './MusicPanel';
+import OrderForm from './OrderForm';
 import { formatSignedPct } from './format';
 import { AccountStat, EmptyState, HistoryRow, PositionRow, ReportCard } from './ForexRows';
 import type { ForexSimulationController } from './useForexSimulation';
@@ -76,23 +63,10 @@ export default function TradeCard({
 }: TradeCardProps) {
   const {
     timeline,
-    selectedPair,
-    selectedPairSymbol,
-    setSelectedPairSymbol,
-    direction,
-    setDirection,
-    amount,
-    setAmount,
     activeTab,
     setActiveTab,
-    currentPrice,
     availableBalance,
-    orderNotionalUsd,
-    miniChartData,
-    miniTrend,
     profitPct,
-    realAnchor,
-    anchorEnabled,
     account,
     positions,
     history,
@@ -100,25 +74,18 @@ export default function TradeCard({
     loanSummary,
     loanRate,
     handleRepayAllLoans,
-    handleSubmitOrder,
     handleClosePosition,
     handleStartSimulation,
     handleEndSimulation,
     handleSkipToEnd,
-    setShowAllInConfirm,
     setShowLoanDialog,
     setCurrentReport,
     setReportDialogOpen,
     musicPlaying,
     showMusicPanel,
     setShowMusicPanel,
-    currentMusicId,
     currentTrack,
-    volume,
-    setVolume,
-    musicEnabled,
     handleMusicToggle,
-    handleMusicChange,
   } = ctrl;
 
   return (
@@ -269,68 +236,7 @@ export default function TradeCard({
             </div>
 
             {/* 音乐选择面板 */}
-            <AnimatePresence>
-              {showMusicPanel && (
-                <motion.div
-                  initial={{ opacity: 0, y: -4, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -4, scale: 0.98 }}
-                  transition={{ duration: 0.15 }}
-                  className="absolute right-0 top-9 z-30 w-64 rounded-lg border border-border/40 bg-card shadow-lg p-2"
-                >
-                  <div className="text-[11px] font-medium text-muted-foreground px-2 py-1.5 border-b border-border/30 mb-1">
-                    选择背景音乐
-                  </div>
-                  <div className="space-y-0.5 max-h-64 overflow-y-auto">
-                    {MUSIC_TRACKS.map((track) => (
-                      <button
-                        key={track.id}
-                        onClick={() => handleMusicChange(track.id)}
-                        className={`w-full text-left px-2 py-1.5 rounded-md text-xs flex items-center gap-2 transition-colors ${
-                          currentMusicId === track.id
-                            ? 'bg-primary/10 text-primary'
-                            : 'hover:bg-muted/50 text-foreground'
-                        }`}
-                      >
-                        {currentMusicId === track.id && musicPlaying ? (
-                          <div className="flex items-end gap-0.5 h-3">
-                            <span className="w-0.5 bg-primary animate-pulse" style={{ height: '40%' }} />
-                            <span className="w-0.5 bg-primary animate-pulse" style={{ height: '80%', animationDelay: '0.1s' }} />
-                            <span className="w-0.5 bg-primary animate-pulse" style={{ height: '60%', animationDelay: '0.2s' }} />
-                          </div>
-                        ) : (
-                          <Play className="size-3 text-muted-foreground/50" />
-                        )}
-                        <div className="flex-1 min-w-0">
-                          <div className="font-medium truncate">{track.name}</div>
-                          <div className="text-[10px] text-muted-foreground">
-                            {track.style}
-                          </div>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                  {/* 音量 */}
-                  <div className="border-t border-border/30 mt-2 pt-2 px-2">
-                    <div className="flex items-center gap-2">
-                      <Volume1 className="size-3 text-muted-foreground" />
-                      <Slider
-                        value={[volume * 100]}
-                        min={0}
-                        max={100}
-                        step={5}
-                        onValueChange={(v) => setVolume(v[0] / 100)}
-                      />
-                    </div>
-                  </div>
-                  {!musicEnabled && (
-                    <p className="text-[10px] text-muted-foreground text-center px-2 pt-2 pb-1">
-                      点击左侧播放按钮开启音乐，获得沉浸体验
-                    </p>
-                  )}
-                </motion.div>
-              )}
-            </AnimatePresence>
+            <MusicPanel ctrl={ctrl} />
           </div>
 
           <Button
@@ -440,158 +346,7 @@ export default function TradeCard({
         {/* 下单区 + 持仓/历史/报告 tab */}
         <div className="px-5 pb-5 space-y-5">
           <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
-            {/* 下单面板 */}
-            <div className="lg:col-span-2 space-y-3">
-              <div className="text-sm font-medium">快速下单</div>
-
-              {/* 货币对选择 + 迷你图 */}
-              <div className="rounded-lg border border-border/40 bg-background/60 p-3 space-y-2">
-                <Select
-                  value={selectedPairSymbol}
-                  onValueChange={setSelectedPairSymbol}
-                >
-                  <SelectTrigger className="h-10">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {FOREX_PAIRS.map((p) => (
-                      <SelectItem key={p.symbol} value={p.symbol}>
-                        {p.symbol} · {p.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <div className="flex items-baseline justify-between">
-                  <div className="text-2xl font-bold tabular-nums">
-                    {currentPrice.toFixed(selectedPair.pip >= 0.01 ? 2 : 4)}
-                  </div>
-                  <div className="text-xs text-muted-foreground">
-                    1 {selectedPair.base} ={' '}
-                    {currentPrice.toFixed(selectedPair.pip >= 0.01 ? 2 : 4)}{' '}
-                    {selectedPair.quote}
-                  </div>
-                </div>
-                <div className="text-[10px] leading-relaxed text-muted-foreground">
-                  {timeline.id !== 'current'
-                    ? `历史模拟基准 · ${timeline.name}（与真实行情无关）`
-                    : anchorEnabled
-                      ? realAnchor
-                        ? `当前时间线 · 锚定真实汇率快照 ${realAnchor.date}（来源 currency-api，交叉汇率实时换算）`
-                        : '当前时间线 · 真实汇率锚点加载中/不可用，暂用模拟基准'
-                      : '历史模拟基准 · 与真实行情无关'}
-                </div>
-                <MiniTrendChart
-                  data={miniChartData}
-                  color={miniTrend === 'up' ? '#e11d48' : miniTrend === 'down' ? '#059669' : '#94a3b8'}
-                  height={48}
-                  trend={miniTrend}
-                />
-              </div>
-
-              <form onSubmit={handleSubmitOrder} className="space-y-3">
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setDirection('buy')}
-                    className={`h-10 rounded-lg text-sm font-semibold flex items-center justify-center gap-1 transition-all ${
-                      direction === 'buy'
-                        ? 'bg-rose-500 text-white shadow-sm'
-                        : 'border border-rose-400/25 bg-rose-500/5 text-rose-300 hover:bg-rose-500/15'
-                    }`}
-                  >
-                    <ArrowUpRight className="size-4" />
-                    买入
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDirection('sell')}
-                    className={`h-10 rounded-lg text-sm font-semibold flex items-center justify-center gap-1 transition-all ${
-                      direction === 'sell'
-                        ? 'bg-emerald-600 text-white shadow-sm'
-                        : 'border border-emerald-400/25 bg-emerald-500/5 text-emerald-300 hover:bg-emerald-500/15'
-                    }`}
-                  >
-                    <ArrowDownRight className="size-4" />
-                    卖出
-                  </button>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs text-muted-foreground">
-                      交易金额（{selectedPair.base}）
-                    </label>
-                    <div className="flex gap-1">
-                      {[100, 500, 1000, 5000].map((v) => (
-                        <button
-                          key={v}
-                          type="button"
-                          onClick={() => setAmount(String(v))}
-                          className="text-[10px] px-1.5 py-0.5 rounded bg-muted/50 hover:bg-muted text-muted-foreground"
-                        >
-                          {v}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="relative">
-                    <Input
-                      type="number"
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                      className="h-10 pr-12 font-medium tabular-nums"
-                    />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-                      {selectedPair.base}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
-                  <span>
-                    {direction === 'buy' ? '做多' : '做空'} {amount}{' '}
-                    {selectedPair.base}
-                  </span>
-                  <span className="text-foreground/70">
-                    约 ${orderNotionalUsd.toLocaleString()} 等值
-                  </span>
-                </div>
-
-                {/* 梭哈快捷操作：仅开跑后出现，避免与下单按钮的禁用态重复 */}
-                {simStarted && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllInConfirm(true)}
-                    className={`w-full h-9 text-xs font-semibold rounded-lg border transition-all mb-2 ${
-                      direction === 'buy'
-                        ? 'border-rose-500/30 bg-rose-500/5 text-rose-300 hover:bg-rose-500/10'
-                        : 'border-emerald-500/30 bg-emerald-500/5 text-emerald-300 hover:bg-emerald-500/10'
-                    }`}
-                  >
-                    {direction === 'buy'
-                      ? `🔥 梭哈 · 全仓买入（可用 $${availableBalance.toFixed(2)}）`
-                      : `🔥 梭哈 · 全部平仓（${positions.length} 笔持仓）`}
-                  </button>
-                )}
-
-                <Button
-                  type="submit"
-                  disabled={!simStarted}
-                  className={`w-full h-11 font-semibold ${
-                    !simStarted
-                      ? 'bg-muted text-muted-foreground'
-                      : direction === 'buy'
-                        ? 'bg-rose-500 hover:bg-rose-600'
-                        : 'bg-emerald-600 hover:bg-emerald-700'
-                  }`}
-                >
-                  {simStarted
-                    ? `${direction === 'buy' ? '买入' : '卖出'} ${selectedPair.base}`
-                    : '请先开始模拟'}
-                </Button>
-              </form>
-            </div>
-
+            <OrderForm ctrl={ctrl} simStarted={simStarted} />
             {/* 持仓 & 历史 & 报告 */}
             <div className="lg:col-span-3">
               <Tabs
