@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { FOREX_PAIRS, TIMELINES, generateReport, getInitialAccount } from '@/data/forex-trading';
 import {
   clearSimulationSnapshot,
+  loadPersistedReports,
   loadSimulationSnapshot,
+  mergeReports,
+  savePersistedReports,
   saveSimulationSnapshot,
   type PersistedSimulation,
 } from './simulation-persistence';
@@ -38,6 +41,7 @@ function makeSnapshot(): PersistedSimulation {
 describe('simulation persistence', () => {
   beforeEach(() => {
     sessionStorage.clear();
+    localStorage.clear();
   });
 
   it('保存后可读回同一局快照', () => {
@@ -283,5 +287,52 @@ describe('simulation persistence', () => {
     expect(loaded?.fx.positions).toHaveLength(1);
     expect(loaded?.fx.history).toHaveLength(1);
     expect(loaded?.fx.reports[0].reason).toBe('manual');
+  });
+
+  describe('战报跨会话持久化（localStorage）', () => {
+    const openTime = '2026-12-10 00:00:00';
+    function makeReport(id: string) {
+      const base = generateReport(
+        getInitialAccount(10000),
+        [],
+        new Date(openTime),
+        new Date(openTime),
+        new Date(openTime),
+        new Date(openTime),
+        TIMELINES[0],
+        'manual',
+      );
+      return { ...base, id };
+    }
+
+    it('保存后可读回，不依赖 sessionStorage 快照', () => {
+      const report = makeReport('report-1');
+      savePersistedReports([report]);
+      sessionStorage.clear();
+      expect(loadPersistedReports()).toEqual([report]);
+    });
+
+    it('损坏 JSON / 非数组时返回空数组，非法元素被过滤', () => {
+      localStorage.setItem('tradespar.reports.v1', '{');
+      expect(loadPersistedReports()).toEqual([]);
+      localStorage.setItem('tradespar.reports.v1', JSON.stringify({ a: 1 }));
+      expect(loadPersistedReports()).toEqual([]);
+
+      const good = makeReport('report-1');
+      const bad = { ...makeReport('report-2'), winRate: 'x' };
+      localStorage.setItem('tradespar.reports.v1', JSON.stringify([bad, good]));
+      expect(loadPersistedReports().map((r) => r.id)).toEqual(['report-1']);
+    });
+
+    it('mergeReports 按 id 去重并保留先出现的顺序（最新在前）', () => {
+      const a = makeReport('report-1');
+      const b = makeReport('report-2');
+      const c = makeReport('report-3');
+      expect(mergeReports([a, b], [b, c]).map((r) => r.id)).toEqual([
+        'report-1',
+        'report-2',
+        'report-3',
+      ]);
+    });
   });
 });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TIMELINES } from '@/data/forex-trading';
 import { loadSimulationSnapshot } from './simulation-persistence';
 import {
+  DEFAULT_SPEED,
   SPEED_OPTIONS,
   computeNodeSimTime,
   findTimeMachineNode,
@@ -28,7 +29,7 @@ export function useTimeMachine() {
   const [currentTimeMs, setCurrentTimeMs] = useState(() =>
     restoredSim?.currentTimeMs ?? Date.now(),
   );
-  const [speed, setSpeed] = useState(restoredSim?.speed ?? 1);
+  const [speed, setSpeed] = useState(restoredSim?.speed ?? DEFAULT_SPEED);
   const [isRunning, setIsRunning] = useState(false);
   const [simStarted, setSimStarted] = useState(Boolean(restoredSim?.simStarted));
   const [initialBalance, setInitialBalance] = useState(restoredSim?.initialBalance ?? 10000);
@@ -82,7 +83,8 @@ export function useTimeMachine() {
   useEffect(() => {
     if (!isRunning || speed === 0 || !simStarted) return;
     const baseInterval = 2000;
-    const tickMs = Math.max(50, baseInterval / speed);
+    // 高频档位下限 100ms（10 帧/秒）：3600x 时每帧推进 6 分钟模拟时间，总倍率不变但少一半整页重渲染
+    const tickMs = Math.max(100, baseInterval / speed);
     const simulatedDeltaMs = speed * tickMs;
 
     const timer = setInterval(() => {

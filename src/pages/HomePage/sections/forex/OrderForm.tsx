@@ -37,12 +37,18 @@ export default function OrderForm({ ctrl, simStarted }: OrderFormProps) {
     availableBalance,
     positions,
     handleSubmitOrder,
+    handleStartSimulation,
     setShowAllInConfirm,
   } = ctrl;
 
   return (
     <div className="lg:col-span-2 space-y-3">
       <div className="text-sm font-medium">快速下单</div>
+      {!simStarted && (
+        <div className="rounded-lg border border-cyan-400/20 bg-cyan-500/5 px-3 py-2 text-[11px] leading-relaxed text-cyan-200/80">
+          选好时间线与资金 → 点下方「开始模拟」→ 下单。默认 3600x：7 天窗口约 2.8 分钟走完。
+        </div>
+      )}
 
       {/* 货币对选择 + 迷你图 */}
       <div className="rounded-lg border border-border/40 bg-background/60 p-3 space-y-2">
@@ -171,21 +177,26 @@ export default function OrderForm({ ctrl, simStarted }: OrderFormProps) {
           </button>
         )}
 
-        <Button
-          type="submit"
-          disabled={!simStarted}
-          className={`w-full h-11 font-semibold ${
-            !simStarted
-              ? 'bg-muted text-muted-foreground'
-              : direction === 'buy'
+        {simStarted ? (
+          <Button
+            type="submit"
+            className={`w-full h-11 font-semibold ${
+              direction === 'buy'
                 ? 'bg-rose-500 hover:bg-rose-600'
                 : 'bg-emerald-600 hover:bg-emerald-700'
-          }`}
-        >
-          {simStarted
-            ? `${direction === 'buy' ? '买入' : '卖出'} ${selectedPair.base}`
-            : '请先开始模拟'}
-        </Button>
+            }`}
+          >
+            {direction === 'buy' ? '买入' : '卖出'} {selectedPair.base}
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            onClick={handleStartSimulation}
+            className="w-full h-11 font-semibold bg-cyan-500 hover:bg-cyan-400 text-slate-950"
+          >
+            开始模拟，解锁下单
+          </Button>
+        )}
       </form>
     </div>
   );

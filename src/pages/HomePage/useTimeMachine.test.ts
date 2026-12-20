@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { useTimeMachine } from './useTimeMachine';
+import { DEFAULT_SPEED, SPEED_OPTIONS } from './time-machine';
 
 const DAY = 86400000;
 
@@ -27,6 +28,23 @@ describe('useTimeMachine', () => {
     expect(result.current.timelineProgress).toBe(0);
     expect(result.current.timelineNews.map((n) => n.dayOffset)).toEqual([1, 3, 5, 6]);
     expect(result.current.simStatus.label).toBe('待启动');
+  });
+
+  it('默认 3600x：7 天窗口 168 秒（约 2.8 分钟）走完，新增 900x / 3600x / 14400x 档位', () => {
+    const values = SPEED_OPTIONS.map((s) => s.value);
+    expect(values).toEqual(expect.arrayContaining([900, 3600, 14400]));
+    expect(DEFAULT_SPEED).toBe(3600);
+
+    const { result } = renderHook(() => useTimeMachine());
+    const start = new Date(result.current.simTime);
+    const endMs = result.current.timelineEndMs;
+    act(() => result.current.onStartSimulation(start));
+    expect(result.current.speed).toBe(3600);
+
+    act(() => {
+      vi.advanceTimersByTime(168000);
+    });
+    expect(result.current.simTime.getTime()).toBe(endMs);
   });
 
   it('跳到 2010 年：落入独立 timeline，进度窗口是 2010 全年，新闻锚点齐全', () => {
@@ -77,8 +95,12 @@ describe('useTimeMachine', () => {
     act(() => {
       vi.advanceTimersByTime(6000);
     });
-    expect(result.current.simTime.getTime()).toBe(start.getTime() + 6000);
-    expect(result.current.timelineProgress).toBeCloseTo((6000 / (7 * DAY)) * 100, 6);
+    expect(result.current.speed).toBe(DEFAULT_SPEED);
+    expect(result.current.simTime.getTime()).toBe(start.getTime() + 6000 * DEFAULT_SPEED);
+    expect(result.current.timelineProgress).toBeCloseTo(
+      ((6000 * DEFAULT_SPEED) / (7 * DAY)) * 100,
+      6,
+    );
 
     // 暂停后再点开始：不能改写起点和终点
     act(() => result.current.onPauseSimulation());
@@ -87,7 +109,7 @@ describe('useTimeMachine', () => {
     act(() => {
       vi.advanceTimersByTime(6000);
     });
-    expect(result.current.simTime.getTime()).toBe(start.getTime() + 6000);
+    expect(result.current.simTime.getTime()).toBe(start.getTime() + 6000 * DEFAULT_SPEED);
 
     act(() => result.current.onStartSimulation(new Date(result.current.simTime)));
     expect(result.current.simStartTime?.getTime()).toBe(start.getTime());

@@ -20,7 +20,12 @@ import {
 import { formatDateTime, formatSignedUsd } from './format';
 import { settleAccountAtTime } from './settle';
 import { applyClosedTrades, buildClosedTrades } from './close-position';
-import type { PersistedSimulation } from '../../simulation-persistence';
+import {
+  loadPersistedReports,
+  mergeReports,
+  savePersistedReports,
+  type PersistedSimulation,
+} from '../../simulation-persistence';
 import type { ForexMarketState } from './useForexMarket';
 import type { ForexAudioState } from './useForexAudio';
 
@@ -90,8 +95,10 @@ export function useForexAccount({
   const [amount, setAmount] = useState('1000');
   const [activeTab, setActiveTab] = useState<'positions' | 'history' | 'reports'>('positions');
 
-  // 结算报告
-  const [reports, setReports] = useState<ISimulationReport[]>(() => restoredFx?.reports ?? []);
+  // 结算报告（快照恢复 + 跨会话 localStorage 历史合并去重）
+  const [reports, setReports] = useState<ISimulationReport[]>(() =>
+    mergeReports(restoredFx?.reports ?? [], loadPersistedReports()),
+  );
   const [reportDialogOpen, setReportDialogOpen] = useState(false);
   const [currentReport, setCurrentReport] = useState<ISimulationReport | null>(null);
   const [timelineEnded, setTimelineEnded] = useState(false);
@@ -102,6 +109,11 @@ export function useForexAccount({
 
   // 爆仓/结算检测：刷新恢复时按快照里的已结算标记初始化，避免已结算的账户被继续跑
   const settlementStartedRef = useRef(Boolean(restoredSim?.settled));
+
+  // 战报持久化：localStorage 保留最近 50 份，关闭标签页后仍可回看
+  useEffect(() => {
+    savePersistedReports(reports);
+  }, [reports]);
 
   const equityCurveRef = useRef<EquityPoint[]>(restoredFx?.equityCurve ?? []);
   const getEquityCurve = useCallback(() => equityCurveRef.current, []);

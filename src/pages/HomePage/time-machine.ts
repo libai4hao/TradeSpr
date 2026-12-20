@@ -36,6 +36,9 @@ export const TIME_MACHINE_NODES: TimeMachineNode[] = [
   { id: 'y2006', label: '2006 年', targetYear: 2006, timelineId: 'year-2006', group: '历史深处' },
 ];
 
+/** 默认倍速：1 秒 = 1 小时，7 天窗口约 2.8 分钟走完（满足“一局 3–10 分钟”） */
+export const DEFAULT_SPEED = 3600;
+
 export const SPEED_OPTIONS = [
   { value: 1, label: '1x', type: 'normal' },
   { value: 2, label: '2x', type: 'normal' },
@@ -43,8 +46,13 @@ export const SPEED_OPTIONS = [
   { value: 10, label: '10x', type: 'normal' },
   { value: 30, label: '30x', type: 'normal' },
   { value: 60, label: '60x', type: 'normal' },
-  { value: 525600, label: '一眼一年', type: 'hyper' },
-  { value: 5256000, label: '一眼万年', type: 'warp' },
+  // 900x = 1 秒 15 分钟（7 天 ≈ 11 分钟）；3600x = 1 秒 1 小时；14400x = 1 秒 4 小时（7 天 ≈ 42 秒）
+  { value: 900, label: '900x', type: 'normal' },
+  { value: 3600, label: '3600x', type: 'normal' },
+  { value: 14400, label: '14400x', type: 'normal' },
+  // 超光速档按真实耗时标注，不再写“一眼”
+  { value: 525600, label: '1分钟=1年', type: 'hyper' },
+  { value: 5256000, label: '1分钟=10年', type: 'warp' },
 ];
 
 export function findTimeMachineNode(id: string): TimeMachineNode | undefined {

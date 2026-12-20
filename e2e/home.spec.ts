@@ -17,6 +17,11 @@ test.describe('TradeSpar 首页', () => {
     );
     await expect(page.getByText('账户概览')).toBeVisible();
     await expect(page.getByText('账户净值')).toBeVisible();
+    await expect(page.getByRole('button', { name: '倍速 3600x' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.getByRole('button', { name: '开始模拟，解锁下单' })).toBeEnabled();
 
     const footer = page.locator('footer');
     await expect(footer).toContainText('股真人 v1.0.0');

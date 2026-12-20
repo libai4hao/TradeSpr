@@ -247,3 +247,60 @@ export function clearSimulationSnapshot(): void {
     // ignore
   }
 }
+
+const REPORTS_STORAGE_KEY = 'tradespar.reports.v1';
+const MAX_PERSISTED_REPORTS = 50;
+
+function getReportStorage(): Storage | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    return localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** 合并多份战报列表：按 id 去重并保留先出现的顺序（最新在前），最多保留 50 份。 */
+export function mergeReports(
+  ...lists: readonly (readonly ISimulationReport[])[]
+): ISimulationReport[] {
+  const seen = new Set<string>();
+  const merged: ISimulationReport[] = [];
+  for (const list of lists) {
+    for (const report of list) {
+      if (seen.has(report.id)) continue;
+      seen.add(report.id);
+      merged.push(report);
+    }
+  }
+  return merged.slice(0, MAX_PERSISTED_REPORTS);
+}
+
+/** 读取跨会话保存的战报历史；解析失败/损坏元素直接过滤，不阻塞页面。 */
+export function loadPersistedReports(): ISimulationReport[] {
+  const storage = getReportStorage();
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(REPORTS_STORAGE_KEY);
+    if (!raw) return [];
+    const data: unknown = JSON.parse(raw);
+    if (!Array.isArray(data)) return [];
+    return mergeReports(data.filter((item) => isValidReport(item)));
+  } catch {
+    return [];
+  }
+}
+
+/** 保存战报历史（localStorage，关页后仍保留）；quota/隐私模式禁用时静默降级。 */
+export function savePersistedReports(reports: readonly ISimulationReport[]): void {
+  const storage = getReportStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(
+      REPORTS_STORAGE_KEY,
+      JSON.stringify(reports.slice(0, MAX_PERSISTED_REPORTS)),
+    );
+  } catch {
+    // quota exceeded / storage disabled：不阻塞模拟
+  }
+}

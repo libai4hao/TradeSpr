@@ -54,6 +54,7 @@ describe('useForexSimulation', () => {
   afterEach(() => {
     cleanup();
     sessionStorage.clear();
+    localStorage.clear();
     vi.clearAllMocks();
   });
 
@@ -261,6 +262,19 @@ describe('useForexSimulation', () => {
     expect(props.onTimelineChange).toHaveBeenCalledWith('current');
     const start = vi.mocked(props.onStartSimulation).mock.calls[0][0];
     expect(Math.abs(start.getTime() - (Date.now() - 7 * DAY))).toBeLessThan(2000);
+  });
+
+  it('战报跨会话持久化：结束模拟后写入 localStorage，关闭会话后重新挂载仍保留', () => {
+    const first = renderHook(() => useForexSimulation(makeProps()));
+    act(() => first.result.current.handleEndSimulation());
+    const reportId = first.result.current.currentReport?.id;
+    expect(reportId).toBeTruthy();
+    first.unmount();
+
+    // 模拟关闭标签页：sessionStorage 清空，只有 localStorage 保留战报历史
+    sessionStorage.clear();
+    const second = renderHook(() => useForexSimulation(makeProps()));
+    expect(second.result.current.reports.map((r) => r.id)).toContain(reportId);
   });
 
   describe('平仓账本（快照恢复的持仓）', () => {

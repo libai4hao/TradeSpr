@@ -129,7 +129,7 @@ export default function TimeMachinePanel({ tm }: { tm: TimeMachineController }) 
                   onClick={() => handleSpeedSelect(s.value)}
                   aria-pressed={speed === s.value}
                   aria-label={`倍速 ${s.label}`}
-                  className={`h-7 w-9 rounded-md font-mono text-[11px] tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/50 ${
+                  className={`h-7 min-w-9 px-1.5 rounded-md font-mono text-[11px] tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/50 ${
                     speed === s.value
                       ? 'bg-white text-slate-950 shadow-sm'
                       : 'text-white/45 hover:bg-white/10 hover:text-white'
