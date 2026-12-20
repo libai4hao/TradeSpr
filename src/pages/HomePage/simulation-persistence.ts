@@ -24,6 +24,8 @@ export interface PersistedSimulation {
     timeMachineId: string;
     timelineId: string;
     simStartTimeMs: number | null;
+    /** 本轮是否已结算（手动结束 / 爆仓 / 到达终点）；刷新后仍应把再次开始视为新一轮 */
+    settled?: boolean;
   };
   fx: {
     account: IAccount;
@@ -188,6 +190,7 @@ function isValidSnapshot(data: Partial<PersistedSimulation>): data is PersistedS
     return false;
   }
   if (sim.simStartTimeMs !== null && !isFiniteNumber(sim.simStartTimeMs)) return false;
+  if (sim.settled !== undefined && typeof sim.settled !== 'boolean') return false;
 
   const fx = data.fx;
   if (!isValidAccount(fx.account)) return false;

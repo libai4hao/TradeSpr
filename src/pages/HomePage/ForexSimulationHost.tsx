@@ -63,6 +63,7 @@ export default function ForexSimulationHost({
     reports,
     frozenAnchor,
     getEquityCurve,
+    settlementStartedRef,
   } = ctrl;
   const snapshotRef = useRef<PersistedSimulation | null>(null);
 
@@ -79,6 +80,7 @@ export default function ForexSimulationHost({
         timeMachineId: tm.timeMachineId,
         timelineId: tm.timelineId,
         simStartTimeMs: tm.simStartTime?.getTime() ?? null,
+        settled: settlementStartedRef.current,
       },
       fx: {
         account,

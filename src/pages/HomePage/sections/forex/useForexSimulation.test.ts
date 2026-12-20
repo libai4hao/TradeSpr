@@ -53,6 +53,7 @@ describe('useForexSimulation', () => {
 
   afterEach(() => {
     cleanup();
+    sessionStorage.clear();
     vi.clearAllMocks();
   });
 
@@ -217,6 +218,46 @@ describe('useForexSimulation', () => {
     expect(result.current.reportDialogOpen).toBe(true);
 
     act(() => result.current.handleStartSimulation());
+    expect(props.onTimelineChange).toHaveBeenCalledWith('current');
+    const start = vi.mocked(props.onStartSimulation).mock.calls[0][0];
+    expect(Math.abs(start.getTime() - (Date.now() - 7 * DAY))).toBeLessThan(2000);
+  });
+
+  it('已结算快照刷新恢复后再次开始：仍按新一轮重置为 7 天窗口', () => {
+    sessionStorage.setItem(
+      'tradespar.sim.v1',
+      JSON.stringify({
+        version: 1,
+        savedAt: Date.now(),
+        sim: {
+          simTimeMs: simTime.getTime(),
+          currentTimeMs: timelineEndMs,
+          speed: 1,
+          simStarted: false,
+          settled: true,
+          initialBalance: 10000,
+          timeMachineId: '7d',
+          timelineId: 'current',
+          simStartTimeMs: null,
+        },
+        fx: {
+          account: getInitialAccount(10000),
+          positions: [],
+          history: [],
+          loans: [],
+          equityEvents: [],
+          reports: [],
+          frozenAnchor: null,
+          equityCurve: [],
+        },
+      }),
+    );
+    const props = makeProps();
+    const { result } = renderHook(() => useForexSimulation(props));
+    expect(result.current.settlementStartedRef.current).toBe(true);
+
+    act(() => result.current.handleStartSimulation());
+
     expect(props.onTimelineChange).toHaveBeenCalledWith('current');
     const start = vi.mocked(props.onStartSimulation).mock.calls[0][0];
     expect(Math.abs(start.getTime() - (Date.now() - 7 * DAY))).toBeLessThan(2000);

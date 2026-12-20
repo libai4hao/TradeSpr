@@ -213,6 +213,22 @@ describe('simulation persistence', () => {
     expect(loadSimulationSnapshot()).toBeNull();
   });
 
+  it('sim.settled 为 true 时保留，旧快照缺省该字段仍接受', () => {
+    const legacy = makeSnapshot();
+    sessionStorage.setItem('tradespar.sim.v1', JSON.stringify(legacy));
+    expect(loadSimulationSnapshot()).not.toBeNull();
+
+    const settled = { ...makeSnapshot(), sim: { ...makeSnapshot().sim, settled: true } };
+    saveSimulationSnapshot(settled);
+    expect(loadSimulationSnapshot()?.sim.settled).toBe(true);
+  });
+
+  it('sim.settled 非布尔时丢弃', () => {
+    const broken = { ...makeSnapshot(), sim: { ...makeSnapshot().sim, settled: 'yes' } };
+    sessionStorage.setItem('tradespar.sim.v1', JSON.stringify(broken));
+    expect(loadSimulationSnapshot()).toBeNull();
+  });
+
   it('元素带多余未知字段时仍接受（向前兼容）', () => {
     const snapshot = makeSnapshot();
     (snapshot.fx.equityCurve as unknown[]).push({ t: 1, equity: 100, futureField: 'x' });

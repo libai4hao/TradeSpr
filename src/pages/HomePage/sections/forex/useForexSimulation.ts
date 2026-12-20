@@ -102,6 +102,7 @@ export function useForexSimulation(props: ForexSimulationProps) {
   });
 
   const { prices, realAnchor, frozenAnchor, setFrozenAnchor, frozenAnchorRef, realAnchorRef, simStartedRef } = market;
+  const settlementStartedRef = account.settlementStartedRef;
   const { selectedPair } = account;
 
   // 迷你走势图
@@ -178,6 +179,7 @@ export function useForexSimulation(props: ForexSimulationProps) {
     equityEvents: account.equityEvents,
     frozenAnchor,
     getEquityCurve: account.getEquityCurve,
+    settlementStartedRef,
     loanSummary: account.loanSummary,
     loanAmount: account.loanAmount,
     loanRate: account.loanRate,

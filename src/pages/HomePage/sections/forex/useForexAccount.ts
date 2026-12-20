@@ -100,8 +100,8 @@ export function useForexAccount({
   );
   const realStartRef = useRef<Date>(new Date());
 
-  // 爆仓检测
-  const settlementStartedRef = useRef(false);
+  // 爆仓/结算检测：刷新恢复时按快照里的已结算标记初始化，避免已结算的账户被继续跑
+  const settlementStartedRef = useRef(Boolean(restoredSim?.settled));
 
   const equityCurveRef = useRef<EquityPoint[]>(restoredFx?.equityCurve ?? []);
   const getEquityCurve = useCallback(() => equityCurveRef.current, []);
