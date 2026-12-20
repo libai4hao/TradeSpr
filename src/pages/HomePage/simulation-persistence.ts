@@ -152,6 +152,10 @@ function isValidReport(value: unknown): boolean {
     isFiniteNumber(value.finalEquity) &&
     isFiniteNumber(value.totalPnL) &&
     isFiniteNumber(value.totalReturn) &&
+    isFiniteNumber(value.totalTrades) &&
+    isFiniteNumber(value.winningTrades) &&
+    isFiniteNumber(value.losingTrades) &&
+    isFiniteNumber(value.winRate) &&
     isFiniteNumber(value.maxDrawdown) &&
     (value.reason === 'manual' || value.reason === 'margin_call' || value.reason === 'timeline_end')
   );
