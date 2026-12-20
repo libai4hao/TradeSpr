@@ -92,10 +92,16 @@ src/
 │   │   ├── home-time.ts        # 模拟时间格式化
 │   │   └── sections/           # 各模块与子组件
 │   │       └── forex/          # FX 模拟状态机、交易卡、快讯、弹窗、格式化与结算
-│   │           ├── useForexSimulation.ts # 账户/持仓/贷款/音乐/新闻/结算状态机
+│   │           ├── useForexSimulation.ts # 对外门面：组合市场/音频/账本三 hook + 开始/重置
+│   │           ├── useForexMarket.ts     # 行情快照、统一取价与真实汇率锚点冻结
+│   │           ├── useForexAudio.ts      # 背景音乐播放/曲目/音量/氛围提示
+│   │           ├── useForexAccount.ts    # 账户、持仓、贷款、新闻、结算与爆仓
+│   │           ├── close-position.ts / settle.ts # 平仓与结算账本纯函数
+│   │           ├── start-simulation.ts   # 开始模拟的起点决策（纯函数）
+│   │           ├── OrderForm.tsx / MusicPanel.tsx # 快速下单与音乐面板子组件
 │   │           ├── TradeCard.tsx         # 时间线头卡 + 账户 + 下单 + 持仓/历史/战报
 │   │           ├── NewsPanel.tsx / ForexDialogs.tsx
-│   │           ├── share-card.ts         # 1080×1350 战报分享卡（Canvas）
+│   │           └── share-card.ts         # 1080×1350 战报分享卡（Canvas）
 │   └── NotFoundPage/
 ├── hooks/               # 自定义 Hooks（useExchangeRates / useGoldMarket / useFxRealRates）
 └── lib/                 # 工具函数（cn()、fetch-timeout.ts 统一请求超时等）
