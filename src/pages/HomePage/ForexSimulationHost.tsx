@@ -110,6 +110,7 @@ export default function ForexSimulationHost({
     reports,
     frozenAnchor,
     getEquityCurve,
+    settlementStartedRef,
   ]);
 
   useEffect(() => {
