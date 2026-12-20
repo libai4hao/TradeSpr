@@ -19,7 +19,7 @@ import {
 } from '@/data/forex-trading';
 import { formatDateTime, formatSignedUsd } from './format';
 import { settleAccountAtTime } from './settle';
-import { closeAllPositions, closeOnePosition } from './close-position';
+import { applyClosedTrades, buildClosedTrades } from './close-position';
 import type { PersistedSimulation } from '../../simulation-persistence';
 import type { ForexMarketState } from './useForexMarket';
 import type { ForexAudioState } from './useForexAudio';
@@ -377,15 +377,11 @@ export function useForexAccount({
       return;
     }
     const closeTime = formatDateTime(simTime);
-    const { account: nextAccount, closed } = closeAllPositions(
-      account,
-      positions,
-      closeTime,
-    );
+    const closed = buildClosedTrades(positions, closeTime);
     const totalPnL = +closed.reduce((total, trade) => total + trade.pnl, 0).toFixed(2);
     setPositions([]);
     setHistory((prev) => [...closed, ...prev]);
-    setAccount(nextAccount);
+    setAccount((prev) => applyClosedTrades(prev, closed, 0));
     const pnlText = formatSignedUsd(totalPnL);
     showToast(totalPnL >= 0 ? 'success' : 'error', `全部平仓完成，累计盈亏 ${pnlText}`);
     setShowAllInConfirm(false);
@@ -396,15 +392,11 @@ export function useForexAccount({
     if (!pos) return;
 
     const closeTime = formatDateTime(simTime);
-    const { account: nextAccount, closed } = closeOnePosition(
-      account,
-      pos,
-      closeTime,
-    );
+    const [closed] = buildClosedTrades([pos], closeTime);
     const pnl = closed.pnl;
     setPositions((prev) => prev.filter((p) => p.id !== posId));
     setHistory((prev) => [closed, ...prev]);
-    setAccount(nextAccount);
+    setAccount((prev) => applyClosedTrades(prev, [closed], prev.floatingPnL - closed.pnl));
 
     const pnlText = formatSignedUsd(pnl);
     showToast(pnl >= 0 ? 'success' : 'error', `已平仓，盈亏 ${pnlText}`);

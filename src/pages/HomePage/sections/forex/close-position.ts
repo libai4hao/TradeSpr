@@ -32,14 +32,35 @@ function toClosedTrade(position: IPosition, closeTime: string): IClosedTrade {
   };
 }
 
+/** 从持仓生成平仓记录（只依赖持仓本身，可在函数式 setAccount 之前先算一次）。 */
+export function buildClosedTrades(
+  positions: readonly IPosition[],
+  closeTime: string,
+): IClosedTrade[] {
+  return positions.map((position) => toClosedTrade(position, closeTime));
+}
+
+/**
+ * 把已生成的平仓记录落到传入的账户状态上。
+ * 调用方应放在 `setAccount((prev) => applyClosedTrades(prev, …))` 里，确保基于最新账户落账。
+ */
+export function applyClosedTrades(
+  account: IAccount,
+  closed: readonly IClosedTrade[],
+  floatingAfter: number,
+): IAccount {
+  const totalPnL = +closed.reduce((total, trade) => total + trade.pnl, 0).toFixed(2);
+  return applyRealized(account, totalPnL, floatingAfter);
+}
+
 export function closeOnePosition(
   account: IAccount,
   position: IPosition,
   closeTime: string,
 ): { account: IAccount; closed: IClosedTrade } {
-  const closed = toClosedTrade(position, closeTime);
+  const [closed] = buildClosedTrades([position], closeTime);
   return {
-    account: applyRealized(account, closed.pnl, account.floatingPnL - closed.pnl),
+    account: applyClosedTrades(account, [closed], account.floatingPnL - closed.pnl),
     closed,
   };
 }
@@ -49,7 +70,6 @@ export function closeAllPositions(
   positions: readonly IPosition[],
   closeTime: string,
 ): { account: IAccount; closed: IClosedTrade[] } {
-  const closed = positions.map((position) => toClosedTrade(position, closeTime));
-  const totalPnL = +closed.reduce((total, trade) => total + trade.pnl, 0).toFixed(2);
-  return { account: applyRealized(account, totalPnL, 0), closed };
+  const closed = buildClosedTrades(positions, closeTime);
+  return { account: applyClosedTrades(account, closed, 0), closed };
 }

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { getInitialAccount, type IAccount, type IPosition } from '@/data/forex-trading';
-import { closeAllPositions, closeOnePosition } from './close-position';
+import {
+  applyClosedTrades,
+  buildClosedTrades,
+  closeAllPositions,
+  closeOnePosition,
+} from './close-position';
 
 const accountWith = (floatingPnL: number): IAccount => ({
   ...getInitialAccount(10000),
@@ -62,5 +67,17 @@ describe('close-position', () => {
     const r = closeAllPositions(accountWith(-1200), [pos('p1', -1200)], '2026/01/02 10:00');
     expect(r.account.balance).toBe(0);
     expect(r.account.debt).toBe(200);
+  });
+
+  it('applyClosedTrades 基于最新账户落账：不覆盖较新的余额与已实现盈亏', () => {
+    const stale = accountWith(50);
+    const latest = { ...accountWith(50), balance: 1200, realizedPnL: 200, equity: 1250 };
+    const closed = buildClosedTrades([pos('p1', 50)], '2026/01/02 10:00');
+    const next = applyClosedTrades(latest, closed, latest.floatingPnL - closed[0].pnl);
+    expect(next.balance).toBe(1250);
+    expect(next.realizedPnL).toBe(250);
+    expect(next.floatingPnL).toBe(0);
+    expect(next.equity).toBe(1250);
+    expect(stale.balance).toBe(1000);
   });
 });
