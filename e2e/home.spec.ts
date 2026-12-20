@@ -20,6 +20,8 @@ test.describe('TradeSpar 首页', () => {
 
     const footer = page.locator('footer');
     await expect(footer).toContainText('股真人 v1.0.0');
+    await expect(page.locator('body')).not.toContainText('数据侠');
+    await expect(page.locator('body')).not.toContainText('v1.9.0');
   });
 
   test('切 Tab 不丢 FX 持仓', async ({ page }) => {
